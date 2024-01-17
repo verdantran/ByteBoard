@@ -7,25 +7,46 @@ const fs = require('fs');
 app.use(express.json());
 
 const starModules = findStarModules('star_modules');
-const outputLocation = 'output\\res.gif';
+const outputLocation = '/usr/src/app/output/res.gif';
 
 let currentIndex = 0;
 
 app.get('/', async (req, res) => {
-    const currentStarModule = starModules[currentIndex];
 
-    await executeStarFile(currentStarModule, outputLocation).catch(err => 
-        console.log(err));
+    let successful = false;
+    let startPoint = currentIndex;
 
-    res.setHeader('Content-Type', 'image/gif');
-    const stream = fs.createReadStream(outputLocation);
-    await stream.pipe(res);
+    while (!successful) {
+        const currentStarModule = starModules[currentIndex];
 
-    stream.on('end', () => {
-        deleteFile(outputLocation);
-    });
+        try {
+            await executeStarFile(currentStarModule, outputLocation);
+        
+            res.setHeader('Content-Type', 'image/gif');
+            const stream = fs.createReadStream(outputLocation);
+            await stream.pipe(res);
+        
+            stream.on('end', () => {
+                deleteFile(outputLocation);
+            });
+            successful = true;
+        }
+        catch (err) {
+            console.log(currentStarModule, err);
+            starModules.splice(currentIndex, 1);
 
-    currentIndex = (currentIndex + 1) % starModules.length;
+            // If currentIndex is now out of range, reset it to 0
+            if (currentIndex >= starModules.length) {
+                currentIndex = 0;
+            }
+        }
+    
+        currentIndex = (currentIndex + 1) % starModules.length;
+
+        if (currentIndex == startPoint)
+            break;
+    }
+    
 });
 
 app.listen(port, () => {
