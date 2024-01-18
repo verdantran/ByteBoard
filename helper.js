@@ -36,7 +36,7 @@ function findStarModules(directory) {
 }
 
 async function executeStarFile(currentStarModule, outputLocation) {
-    const executablePath = './pixlet.exe';
+    const executablePath = 'pixlet';
     
     const starPath = currentStarModule.starFilePath;
     const config = currentStarModule.config;
