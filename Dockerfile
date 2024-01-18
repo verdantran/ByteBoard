@@ -3,7 +3,7 @@ WORKDIR /usr/src/app
 RUN apk --no-cache add curl tar
 RUN curl -L https://github.com/tidbyt/pixlet/releases/download/v0.29.1/pixlet_0.29.1_linux_amd64.tar.gz | tar -xz -C /usr/src/app
 COPY package*.json ./
-RUN npm ci --only=production
+RUN yarn
 COPY . .
 
 FROM node:16.15.0-alpine as final
