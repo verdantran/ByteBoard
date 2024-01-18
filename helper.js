@@ -4,6 +4,11 @@ const { execFile } = require('child_process');
 
 function findStarModules(directory) {
     let starFiles = [];
+
+    if (!fs.existsSync(directory)) {
+        throw `star modules path unavailable; ${directory}`;
+    }
+
     const filesAndDirs = fs.readdirSync(directory);
 
     for (const item of filesAndDirs) {

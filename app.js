@@ -6,12 +6,17 @@ const fs = require('fs');
 
 app.use(express.json());
 
-const starModules = findStarModules('star_modules');
+let starModules = findStarModules('star_modules');
 const outputLocation = '/usr/src/app/output/res.gif';
 
 let currentIndex = 0;
 
 app.get('/', async (req, res) => {
+
+    if (starModules.length === 0) {
+        console.log('no star modules available to run');
+        return res.status(204).end();
+    }
 
     let successful = false;
     let startPoint = currentIndex;
@@ -47,6 +52,13 @@ app.get('/', async (req, res) => {
             break;
     }
     
+});
+
+app.get('/rescan', (req, res) => {
+    starModules = findStarModules('star_modules');
+    currentIndex = 0;
+    console.log(`star_modules rescan completed`);
+    return res.status(200).end();
 });
 
 app.listen(port, () => {
