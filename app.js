@@ -9,7 +9,7 @@ app.use(express.json());
 
 let starModules = findStarModules('star_modules');
 const outputLocation = '/usr/src/app/output/res.gif';
-const outputSpritesheetLocation = '/usr/src/app/output/res.png';
+const outputSpritesheetLocation = '/usr/src/app/output/res.webp';
 
 let currentIndex = 0;
 
@@ -50,7 +50,6 @@ app.get('/spritesheet', async (req, res) => {
                     height: metadata.height,
                     channels: metadata.channels,
                     background: metadata.background,
-                    
                 }
             });
 
@@ -67,9 +66,15 @@ app.get('/spritesheet', async (req, res) => {
                     console.error(`Error processing frame ${i}:`, frameError);
                 }
             }
-            await spriteSheet.composite(imagesToComposite).toFile(outputSpritesheetLocation);
+            await spriteSheet
+                .composite(imagesToComposite)
+                .webp({ 
+                    lossless:true,
+                    //effort: 6 
+                })
+                .toFile(outputSpritesheetLocation);
 
-            res.setHeader('Content-Type', 'image/png');
+            res.setHeader('Content-Type', 'image/webp');
             const stream = fs.createReadStream(outputSpritesheetLocation);
             await stream.pipe(res);
         
