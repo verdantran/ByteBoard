@@ -68,13 +68,13 @@ app.get('/spritesheet', async (req, res) => {
             }
             await spriteSheet
                 .composite(imagesToComposite)
-                .webp({ 
-                    lossless:true,
-                    //effort: 6 
-                })
+                //.webp({ 
+                //    lossless:true,
+                //    //effort: 6 
+                //})
                 .toFile(outputSpritesheetLocation);
 
-            res.setHeader('Content-Type', 'image/webp');
+            res.setHeader('Content-Type', 'image/gif');
             const stream = fs.createReadStream(outputSpritesheetLocation);
             await stream.pipe(res);
         
