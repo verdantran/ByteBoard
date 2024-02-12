@@ -46,7 +46,7 @@ async function executeStarFile(currentStarModule, outputLocation) {
     const starPath = currentStarModule.starFilePath;
     const config = currentStarModule.config;
     
-    const args = ['render', starPath, '--gif', '--output', outputLocation];
+    const args = ['render', starPath, '--output', outputLocation];
 
     if (config) {
         for (const [key, value] of Object.entries(config)) {
