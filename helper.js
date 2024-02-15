@@ -50,11 +50,13 @@ async function executeStarFile(currentStarModule, outputLocation) {
 
     if (config) {
         for (const [key, value] of Object.entries(config)) {
-           args.push(`${value.id}=${value.value}`);
+           args.push(`${key}=${value}`);
         }
     }
 
     return new Promise((resolve, reject) => {
+        console.log(executablePath, args);
+
         execFile(executablePath, args, (error, stdout, stderr) => {
             if (error || stderr) {
                 console.error(`Error: ${error || stderr}`);

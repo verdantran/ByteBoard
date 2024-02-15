@@ -7,5 +7,6 @@
 
 ### Run it
 ```
-docker run -p 3000:3000 -v /path/to/local/star_modules:/usr/src/app/star_modules -d matrix-api
+docker buildx build --platform linux/amd64 -t hal9000:5001/matrix-api:latest .
+docker run -p 3000:3000 -v ./star_modules:/usr/src/app/star_modules -d hal9000:5001/matrix-api
 ```
