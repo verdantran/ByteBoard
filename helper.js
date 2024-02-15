@@ -58,7 +58,6 @@ async function executeStarFile(currentStarModule, outputLocation) {
         execFile(executablePath, args, (error, stdout, stderr) => {
             if (error || stderr) {
                 console.error(`Error: ${error || stderr}`);
-                // res.status(500).send('Error executing the executable.');
                 reject(error);
                 return;
             }
