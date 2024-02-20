@@ -3,6 +3,7 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const bodyParser = require('body-parser');
+const { fail } = require('assert');
 
 const port = 3000;
 
@@ -15,7 +16,9 @@ app.use(bodyParser.json());
 
 
 let starModules = findStarModules('star_modules');
-const outputLocation = '/usr/src/app/output/res.webp';
+let failedStarModules = [];
+
+const outputLocation = 'G:/projects/Hardware/MatrixDisplay/ByteBoardAPI/output/res.webp';
 
 let currentIndex = 0;
 
@@ -54,6 +57,16 @@ app.get('/api/apps', async (req, res) => {
     }
 });
 
+app.get('/api/apps/failed', async (req, res) => {
+    try {  
+        res.setHeader('Content-Type', 'application/json');
+        res.json(failedStarModules);
+    }
+    catch (err) {
+        console.error('error returning app list', err);
+    }
+});
+
 app.get('/api/apps/:name/schema', async (req, res) => {
 
     const name = req.params.name;
@@ -82,8 +95,10 @@ app.post('/api/apps/:name/config', async (req, res) => {
 
 app.get('/api/rescan', (req, res) => {
     starModules = findStarModules('star_modules');
+    failedStarModules = [];
     currentIndex = 0;
-    console.log(`star_modules rescan completed`);
+    console.log(`star_modules rescan completed.`);
+    console.log(`failedStarModules reset`);
     return res.status(200).end();
 });
 
@@ -112,6 +127,7 @@ async function executeNextStarFile() {
             console.warn(currentStarModule, err);
             starModules.splice(currentIndex, 1);
 
+            failedStarModules.push({module: currentStarModule, error: err.message});
             // If currentIndex is now out of range, reset it to 0
             if (currentIndex >= starModules.length) {
                 currentIndex = 0;

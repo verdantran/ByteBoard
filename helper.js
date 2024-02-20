@@ -55,7 +55,7 @@ async function executeStarFile(currentStarModule, outputLocation) {
     }
 
     return new Promise((resolve, reject) => {
-        console.log(executablePath, args);
+        
 
         execFile(executablePath, args, (error, stdout, stderr) => {
             if (error || stderr) {
@@ -63,7 +63,8 @@ async function executeStarFile(currentStarModule, outputLocation) {
                 reject(error);
                 return;
             }
-
+            
+            console.log(executablePath, args);
             resolve(stdout);
         });
     });
@@ -73,8 +74,6 @@ function deleteFile(file) {
     fs.unlink(file, (err) => {
         if (err) {
             console.error(`Error deleting file: ${err}`);
-        } else {
-            console.log(`Successfully deleted file: ${file}`);
         }
     });
 }
