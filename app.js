@@ -3,7 +3,6 @@ const express = require('express');
 const fs = require('fs');
 const path = require('path');
 const bodyParser = require('body-parser');
-const { fail } = require('assert');
 
 const port = 3000;
 
@@ -18,7 +17,7 @@ app.use(bodyParser.json());
 let starModules = findStarModules('star_modules');
 let failedStarModules = [];
 
-const outputLocation = 'G:/projects/Hardware/MatrixDisplay/ByteBoardAPI/output/res.webp';
+const outputLocation = '/usr/src/app/output/res.webp';
 
 let currentIndex = 0;
 
