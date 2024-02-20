@@ -1,20 +1,99 @@
 const { findStarModules, executeStarFile, deleteFile } = require('./helper');
 const express = require('express');
-const app = express();
-const port = 3000;
 const fs = require('fs');
+const path = require('path');
+const bodyParser = require('body-parser');
 
-app.use(express.json());
+const port = 3000;
+
+const app = express();
+
+app.use(express.static(path.join(__dirname, './public')));
+
+// Middleware to parse JSON bodies
+app.use(bodyParser.json());
+
 
 let starModules = findStarModules('star_modules');
-const outputLocation = '/usr/src/app/output/res.gif';
+const outputLocation = '/usr/src/app/output/res.webp';
 
 let currentIndex = 0;
 
-app.get('/', async (req, res) => {
+app.get('/api/apps/execute', async (req, res) => {
 
+    try {
+        await executeNextStarFile();
+    
+        res.setHeader('Content-Type', 'image/webp');
+        const stream = fs.createReadStream(outputLocation);
+        await stream.pipe(res);
+    
+        stream.on('end', () => {
+            deleteFile(outputLocation);
+        });
+
+        stream.on('error', (err) => {
+            res.status(500).send('Error executing starlark file.');
+        })
+    }
+    catch (err) {
+        console.error('error in get image', err);
+        res.status(500).send('Error executing starlark file.');
+    }
+
+});
+
+app.get('/api/apps', async (req, res) => {
+
+    try {  
+        res.setHeader('Content-Type', 'application/json');
+        res.json(starModules);
+    }
+    catch (err) {
+        console.error('error returning app list', err);
+    }
+});
+
+app.get('/api/apps/:name/schema', async (req, res) => {
+
+    const name = req.params.name;
+
+    try {  
+        res.setHeader('Content-Type', 'application/json');
+        res.json({"foo": "bar"});
+    }
+    catch (err) {
+        console.error('error fetching app schema', name, err);
+    }
+});
+
+app.post('/api/apps/:name/config', async (req, res) => {
+    
+    const name = req.params.name;
+    const postData = req.body;
+
+    try {  
+        res.status(200).end();
+    }
+    catch (err) {
+        console.error('error setting config', err);
+    }
+});
+
+app.get('/api/rescan', (req, res) => {
+    starModules = findStarModules('star_modules');
+    currentIndex = 0;
+    console.log(`star_modules rescan completed`);
+    return res.status(200).end();
+});
+
+app.listen(port, () => {
+    console.log(`App listening at http://localhost:${port}`);
+});
+
+async function executeNextStarFile() {
     if (starModules.length === 0) {
-        console.log('no star modules available to run');
+        console.error('no star modules available to run');
         return res.status(204).end();
     }
 
@@ -27,17 +106,10 @@ app.get('/', async (req, res) => {
         try {
             await executeStarFile(currentStarModule, outputLocation);
         
-            res.setHeader('Content-Type', 'image/gif');
-            const stream = fs.createReadStream(outputLocation);
-            await stream.pipe(res);
-        
-            stream.on('end', () => {
-                deleteFile(outputLocation);
-            });
             successful = true;
         }
         catch (err) {
-            console.log(currentStarModule, err);
+            console.warn(currentStarModule, err);
             starModules.splice(currentIndex, 1);
 
             // If currentIndex is now out of range, reset it to 0
@@ -51,16 +123,6 @@ app.get('/', async (req, res) => {
         if (currentIndex == startPoint)
             break;
     }
-    
-});
 
-app.get('/rescan', (req, res) => {
-    starModules = findStarModules('star_modules');
-    currentIndex = 0;
-    console.log(`star_modules rescan completed`);
-    return res.status(200).end();
-});
-
-app.listen(port, () => {
-    console.log(`Example app listening at http://localhost:${port}`);
-});
+    return successful;
+}

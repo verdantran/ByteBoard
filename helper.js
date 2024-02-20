@@ -46,7 +46,7 @@ async function executeStarFile(currentStarModule, outputLocation) {
     const starPath = currentStarModule.starFilePath;
     const config = currentStarModule.config;
     
-    const args = ['render', starPath, '--gif', '--output', outputLocation];
+    let args = ['render', starPath, '--output', outputLocation];
 
     if (config) {
         for (const [key, value] of Object.entries(config)) {
@@ -55,10 +55,11 @@ async function executeStarFile(currentStarModule, outputLocation) {
     }
 
     return new Promise((resolve, reject) => {
+        console.log(executablePath, args);
+
         execFile(executablePath, args, (error, stdout, stderr) => {
             if (error || stderr) {
                 console.error(`Error: ${error || stderr}`);
-                // res.status(500).send('Error executing the executable.');
                 reject(error);
                 return;
             }
