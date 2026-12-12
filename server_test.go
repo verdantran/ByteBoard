@@ -29,6 +29,10 @@ func writeFile(t *testing.T, path, content string) {
 // fakeRenderer "renders" a module to its own path, failing for any path in fail.
 type fakeRenderer struct{ fail map[string]bool }
 
+func (f fakeRenderer) Schema(_ context.Context, m Module) (json.RawMessage, error) {
+	return json.RawMessage(`{"version":"1","schema":[]}`), nil
+}
+
 func (f fakeRenderer) Render(_ context.Context, m Module) ([]byte, error) {
 	if f.fail[filepath.Base(m.StarFilePath)] {
 		return nil, errors.New("boom")

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add apps · ByteBoard</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="module" src="/assets/add.js"></script>
+</head>
+<body>
+<div class="page">
+<div class="wrap" style="gap: 40px">
+
+<header class="top">
+  <div class="top-left">
+    <a class="wordmark" href="/">ByteBoard</a>
+    <a class="back" href="/" id="back"></a>
+  </div>
+</header>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+  <h1 class="big">Add apps</h1>
+  <p class="muted" style="margin: 0; font-size: 16px; max-width: 60ch">Pick apps from a GitHub repository or upload a .star file. Each app joins the rotation only after a test render passes.</p>
+</div>
+
+<div class="notice" id="unavailable" hidden>
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>
+  <span>Adding apps needs a writable data folder on the server. Mount a volume at <span class="mono">/data</span> (or set <span class="mono">DATA_DIR</span>) and restart.</span>
+</div>
+
+<section class="split" id="content">
+  <div class="main card">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#A1A1A8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7"/><path d="M18 11.5c0 3-3 3.5-9.5 5"/></svg>
+      <h2>From a repository</h2>
+    </div>
+
+    <form class="row" id="browse">
+      <div class="field grow">
+        <label for="repo">Repository</label>
+        <input class="input mono" id="repo" placeholder="https://github.com/owner/repo" required autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field" style="flex: 1 1 120px">
+        <label for="ref">Branch or tag</label>
+        <input class="input mono" id="ref" value="main" required autocomplete="off" spellcheck="false">
+      </div>
+      <button class="btn" id="fetch" type="submit"><span class="label">Fetch</span></button>
+    </form>
+
+    <div id="results" hidden style="display: flex; flex-direction: column; gap: 20px">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">
+        <span class="muted" style="font-size: 14px" id="summary"></span>
+        <div style="position: relative; flex: 0 1 280px">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8A8A92" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position: absolute; left: 12px; top: 14px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input" id="search" type="search" aria-label="Search apps" placeholder="Search apps" style="padding-left: 36px; font-size: 14px">
+        </div>
+      </div>
+      <div class="grid dense" id="apps"></div>
+      <button class="btn ghost" id="more" type="button" hidden>Show more</button>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line)">
+        <span class="muted" style="font-size: 14px" id="selected">0 selected</span>
+        <button class="btn primary" id="install" type="button" disabled style="min-width: 168px"><span class="label">Add apps</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card tight">
+      <h3>Upload a file</h3>
+      <label class="drop" id="drop" for="file">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#A1A1A8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="m7 9 5-5 5 5"/><path d="M5 15v4h14v-4"/></svg>
+        <span style="font-size: 14px; font-weight: 500" id="drop-text">Drop a .star file, or browse</span>
+        <span class="faint" style="font-size: 12px">Optional config.json · up to 256 KB each</span>
+        <input id="file" type="file" accept=".star,.json" multiple class="sr-only">
+      </label>
+      <span class="muted" style="font-size: 13px">Saved to <span class="mono">data/uploads/</span> under a name the server picks.</span>
+    </div>
+
+    <div class="card tight">
+      <h3>Sources</h3>
+      <div id="sources" style="display: flex; flex-direction: column; gap: 14px"></div>
+    </div>
+
+    <div class="notice">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#FFB020" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg>
+      <span>Apps run on this server and can make requests to the internet and to devices on your network. Only add code you trust.</span>
+    </div>
+  </div>
+</section>
+
+</div>
+</div>
+</body>
+</html>
