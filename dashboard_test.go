@@ -248,6 +248,19 @@ func TestInstallFromGitHub(t *testing.T) {
 		t.Fatalf("anonymous manifest: %d", rec.Code)
 	}
 
+	src := decode[struct {
+		Saved []SavedRepo `json:"saved"`
+	}](t, do(h, "GET", "/api/sources", "", bearer))
+	if len(src.Saved) != 1 || src.Saved[0].Owner != "me" || src.Saved[0].Ref != "main" {
+		t.Fatalf("saved repos after browse = %+v", src.Saved)
+	}
+	if rec := do(h, "DELETE", "/api/sources/saved?repo=me/apps", "", bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("forget: %d %s", rec.Code, rec.Body)
+	}
+	if saved, _ := st.SavedRepos(); len(saved) != 0 {
+		t.Fatalf("after forget = %+v", saved)
+	}
+
 	body := `{"repo":"me/apps","ref":"main","commit":"` + testSHA + `","apps":["apps/bigclock","apps/broken","../../etc"]}`
 	res := decode[struct {
 		Results []installResult `json:"results"`

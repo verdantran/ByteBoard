@@ -99,6 +99,9 @@ func (s *Server) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	for i, a := range apps {
 		out[i] = browseApp{RepoApp: a, Installed: installed[a.Dir]}
 	}
+	if err := s.store.SaveRepo(SavedRepo{Owner: owner, Repo: repo, Ref: req.Ref, UsedAt: time.Now().UTC()}); err != nil {
+		slog.Error("saving repository", "err", err) // browsing still worked
+	}
 	writeJSON(w, map[string]any{
 		"owner": owner, "repo": repo, "ref": req.Ref, "commit": sha,
 		"apps": out, "truncated": truncated,
@@ -406,7 +409,7 @@ func (s *Server) rescanAfterInstall() {
 
 func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
-		writeJSON(w, map[string]any{"sources": []Source{}, "uploads": 0})
+		writeJSON(w, map[string]any{"sources": []Source{}, "uploads": 0, "saved": []SavedRepo{}})
 		return
 	}
 	sources, err := s.store.Sources()
@@ -430,7 +433,33 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.mu.Unlock()
-	writeJSON(w, map[string]any{"sources": sources, "uploads": uploads})
+	saved, err := s.store.SavedRepos()
+	if err != nil {
+		slog.Error("reading saved repositories", "err", err)
+	}
+	if saved == nil {
+		saved = []SavedRepo{}
+	}
+	writeJSON(w, map[string]any{"sources": sources, "uploads": uploads, "saved": saved})
+}
+
+// handleForgetRepo removes a repository from the saved list. Apps already
+// installed from it stay installed.
+func (s *Server) handleForgetRepo(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	owner, repo, err := ParseRepo(r.URL.Query().Get("repo"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if err := s.store.ForgetRepo(owner, repo); err != nil {
+		slog.Error("forgetting repository", "err", err)
+		http.Error(w, "Could not update saved repositories.", http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleUpdate moves a source's installed apps to the newest commit of its

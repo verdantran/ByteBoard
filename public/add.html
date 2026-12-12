@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/assets/style.css">
 <script type="module" src="/assets/add.js"></script>
 </head>
-<body>
+<body class="gated">
 <div class="page">
 <div class="wrap" style="gap: 40px">
 
@@ -52,6 +52,11 @@
       </div>
       <button class="btn" id="fetch" type="submit"><span class="label">Fetch</span></button>
     </form>
+
+    <div class="saved" id="saved" hidden>
+      <span class="faint" style="font-size: 13px">Saved</span>
+      <div class="saved-list" id="saved-list"></div>
+    </div>
 
     <div id="results" hidden style="display: flex; flex-direction: column; gap: 20px">
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">

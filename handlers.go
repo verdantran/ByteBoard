@@ -46,6 +46,7 @@ func writeImage(w http.ResponseWriter, m Module, img []byte) {
 }
 
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
+	s.setBrightnessHeader(w)
 	m, img, err := s.RenderNext(r.Context())
 	switch {
 	case errors.Is(err, errNoModules):
@@ -65,6 +66,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 // handleCurrent returns the frame last sent to the matrix, without advancing
 // the rotation, so the dashboard can mirror the display.
 func (s *Server) handleCurrent(w http.ResponseWriter, r *http.Request) {
+	s.setBrightnessHeader(w)
 	s.mu.Lock()
 	cur := s.current
 	s.mu.Unlock()
@@ -99,15 +101,16 @@ func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
 }
 
 type statusView struct {
-	InRotation      int        `json:"inRotation"`
-	Failed          int        `json:"failed"`
-	RenderTimeoutMs int64      `json:"renderTimeoutMs"`
-	Current         *appView   `json:"current"`
-	RenderedAt      *time.Time `json:"renderedAt"`
-	RenderMs        int64      `json:"renderMs"`
-	Next            []appView  `json:"next"`
-	CanInstall      bool       `json:"canInstall"`
-	CanSaveConfig   bool       `json:"canSaveConfig"`
+	InRotation      int          `json:"inRotation"`
+	Failed          int          `json:"failed"`
+	RenderTimeoutMs int64        `json:"renderTimeoutMs"`
+	Current         *appView     `json:"current"`
+	RenderedAt      *time.Time   `json:"renderedAt"`
+	RenderMs        int64        `json:"renderMs"`
+	Next            []appView    `json:"next"`
+	CanInstall      bool         `json:"canInstall"`
+	CanSaveConfig   bool         `json:"canSaveConfig"`
+	Schedule        scheduleView `json:"schedule"`
 	Auth            struct {
 		Enabled       bool `json:"enabled"`
 		Authenticated bool `json:"authenticated"`
@@ -133,9 +136,12 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		st.Current, st.RenderedAt, st.RenderMs = &v, &at, s.current.Took.Milliseconds()
 	}
 	st.Next = []appView{}
-	for i := 0; i < len(s.modules) && i < 2; i++ {
-		st.Next = append(st.Next, view(s.modules[(s.index+i)%len(s.modules)], show))
+	for i := 0; i < 2; i++ {
+		if idx := s.nextEligibleLocked(i); idx >= 0 && (i == 0 || s.modules[idx].ID != st.Next[0].ID) {
+			st.Next = append(st.Next, view(s.modules[idx], show))
+		}
 	}
+	st.Schedule = s.scheduleLocked()
 	s.mu.Unlock()
 	writeJSON(w, st)
 }

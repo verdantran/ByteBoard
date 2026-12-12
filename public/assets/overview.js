@@ -1,9 +1,11 @@
 import { api, $, h, toast, busy, loginURL, icons, fmtAgo, whenVisible, limiter } from './common.js';
 import { Matrix, scenes } from './led.js';
+import { applyBrightness } from './schedule.js';
 
 const hero = new Matrix($('#hero'));
 const queue = limiter(3);
 let status = null;
+let routines = [];
 let apps = [];
 let appsKey = '';
 let shownAt = null;
@@ -72,6 +74,16 @@ function renderHeader() {
   $('#skip').hidden = !admin;
   $('#signin').hidden = !admin || a.authenticated;
   $('#signout').hidden = !a.authenticated;
+  $('#routines').hidden = !a.authenticated;
+  $('#settings').hidden = !a.authenticated;
+  const sch = status.schedule;
+  const bright = $('#bright');
+  bright.hidden = false;
+  const where = sch.source === 'default' ? '' : sch.source === 'quiet' ? ' · quiet hours' : ' · ' + sch.source;
+  bright.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  bright.append((sch.brightness === 0 ? 'Display off' : sch.brightness + '%') + where);
+  bright.title = 'Matrix brightness';
+  applyBrightness($('#hero'), $('.hero-display .glow'), sch.brightness);
   if (!admin) $('#live-text').textContent += ' · read-only';
 }
 
@@ -89,7 +101,8 @@ async function renderHero() {
     }
     return;
   }
-  $('#kicker').textContent = 'Now showing';
+  const running = status.schedule.active.map((x) => x.name).join(' + ');
+  $('#kicker').textContent = running ? `Now showing · ${running}` : 'Now showing';
   $('#now-name').textContent = cur.name;
   $('#now-path').textContent = cur.id;
   if (shownAt !== status.renderedAt) {
@@ -177,14 +190,18 @@ function renderRotation() {
       grid.append(t.el);
     });
   }
-  const order = apps.map((a) => a.id);
+  const playable = eligibility();
+  const order = apps.map((a) => a.id).filter(playable);
   const curIdx = status.current ? order.indexOf(status.current.id) : -1;
   const nextId = status.next[0]?.id;
   for (const [id, t] of tiles) {
     const isCur = status.current?.id === id;
     t.el.classList.toggle('current', isCur);
     let label;
+    const resting = !isCur && !playable(id);
+    t.el.classList.toggle('resting', resting);
     if (isCur) label = 'Showing';
+    else if (resting) label = status.schedule.active.length ? 'Not in routine' : 'Routine only';
     else if (id === nextId) label = 'Up next';
     else {
       const pos = curIdx < 0 ? order.indexOf(id) + 1 : ((order.indexOf(id) - curIdx + order.length) % order.length) + 1;
@@ -200,6 +217,16 @@ function renderRotation() {
 }
 
 let failedKey = null;
+// Which apps the schedule lets play now; mirrors the server's rule.
+function eligibility() {
+  const ids = new Set(apps.map((a) => a.id));
+  const active = routines.filter((r) => status.schedule.active.some((x) => x.id === r.id));
+  const on = new Set(active.flatMap((r) => r.apps).filter((id) => ids.has(id)));
+  if (on.size) return (id) => on.has(id);
+  const hidden = new Set(routines.filter((r) => r.enabled && r.hideOutside).flatMap((r) => r.apps));
+  return (id) => !hidden.has(id);
+}
+
 function renderFailed(failed) {
   $('#failed-section').hidden = failed.length === 0;
   $('#failed-count').textContent = failed.length;
@@ -220,7 +247,8 @@ function renderFailed(failed) {
 
 async function refresh() {
   try {
-    const [st, list, failed] = await Promise.all([api('/api/status'), api('/api/apps'), api('/api/apps/failed')]);
+    const [st, list, failed, rs] = await Promise.all([api('/api/status'), api('/api/apps'), api('/api/apps/failed'), api('/api/routines')]);
+    routines = rs;
     status = st;
     apps = list;
     renderHeader();

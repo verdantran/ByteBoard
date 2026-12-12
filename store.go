@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -19,6 +21,7 @@ const (
 	stagingDir  = "tmp"
 	overridesFn = "config-overrides.json"
 	sourcesFn   = "sources.json"
+	savedFn     = "repos.json"
 )
 
 // Store is the writable data directory: config saved from the dashboard,
@@ -184,4 +187,48 @@ func (s *Store) Rel(abs string) (string, error) {
 		return "", fmt.Errorf("path %q is not inside the data directory", abs)
 	}
 	return rel, nil
+}
+
+// SavedRepo is a repository someone browsed, kept so it can be picked again.
+type SavedRepo struct {
+	Owner  string    `json:"owner"`
+	Repo   string    `json:"repo"`
+	Ref    string    `json:"ref"`
+	UsedAt time.Time `json:"usedAt"`
+}
+
+const maxSavedRepos = 20
+
+func (s *Store) SavedRepos() ([]SavedRepo, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rs []SavedRepo
+	return rs, s.readJSON(savedFn, &rs)
+}
+
+// SaveRepo puts a repository at the top of the saved list, most recent first.
+func (s *Store) SaveRepo(r SavedRepo) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rs []SavedRepo
+	if err := s.readJSON(savedFn, &rs); err != nil {
+		return err
+	}
+	rs = slices.DeleteFunc(rs, func(x SavedRepo) bool { return strings.EqualFold(x.Owner+"/"+x.Repo, r.Owner+"/"+r.Repo) })
+	rs = append([]SavedRepo{r}, rs...)
+	if len(rs) > maxSavedRepos {
+		rs = rs[:maxSavedRepos]
+	}
+	return s.writeJSON(savedFn, rs)
+}
+
+func (s *Store) ForgetRepo(owner, repo string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var rs []SavedRepo
+	if err := s.readJSON(savedFn, &rs); err != nil {
+		return err
+	}
+	rs = slices.DeleteFunc(rs, func(x SavedRepo) bool { return strings.EqualFold(x.Owner+"/"+x.Repo, owner+"/"+repo) })
+	return s.writeJSON(savedFn, rs)
 }

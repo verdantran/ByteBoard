@@ -24,6 +24,18 @@ Each app has an id made of where it came from and its path: `local/clock/clock.s
 or `upload/my_app-1a2b3c/my_app.star`. An app is only added once a test render passes. Apps run on the server and
 can reach the internet and your network, so only add code you trust.
 
+## Routines, brightness and quiet hours
+
+A **routine** shows chosen apps at chosen times, e.g. tube status and train times on weekdays 05:00–06:00. While a
+routine runs, the matrix shows only its apps. A routine can keep its apps out of the normal rotation the rest of the
+time, and can set its own brightness. Times can run past midnight (23:00–01:00 belongs to the day it starts).
+
+**Settings** hold the normal brightness and **quiet hours**: a nightly window with its own brightness (0 turns the
+display off). A routine's own brightness wins over quiet hours. Brightness is a percentage of the panel's safe maximum.
+
+The matrix learns its brightness from the `X-Brightness` header on every `/api/apps/execute` response, and the
+ByteBoard hdk firmware fades to it over two seconds. Set `TZ` so the times match your clock.
+
 ## Endpoints
 
 Reads are open, so the matrix can poll without credentials. Endpoints that change state need the admin password.
@@ -31,7 +43,7 @@ Apps are named by `?id=`.
 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
-| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Apps that fail are moved to the failed list. |
+| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Apps that fail are moved to the failed list. The `X-Brightness` header (0–100) says how bright the matrix should be. |
 | GET | `/api/apps/current` | | The last image sent to the matrix, without advancing (`204` if nothing yet) |
 | GET | `/api/apps` | | JSON list of apps in the rotation. `config` is only included when signed in; `hasConfig` says whether there is one. |
 | GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden as above) |
@@ -51,6 +63,12 @@ Apps are named by `?id=`.
 | GET | `/api/sources` | ✓ | Repositories apps were added from |
 | POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's apps to the latest commit of its branch |
 | POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → adds an uploaded app |
+| GET | `/api/routines` | | Routines: when they run and which apps they show |
+| POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}` |
+| PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
+| GET | `/api/settings` | | Brightness and quiet hours |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}}` |
+| DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (its installed apps stay) |
 | POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie: 30 days with `remember`, otherwise until the browser closes (at most 12 hours) |
 | POST | `/api/logout` | | Ends the session |
 | GET | `/api/session` | | `{"enabled": bool, "authenticated": bool}` |
@@ -78,6 +96,7 @@ travels unencrypted, so keep the API on your LAN or behind an HTTPS proxy such a
 | `RENDER_TIMEOUT` | `30s` |
 | `ADMIN_PASSWORD` | unset (admin endpoints disabled) |
 | `DATA_DIR` | `data` (`/data` in the image); `off` disables saving config and adding apps |
+| `TZ` | the container's zone (UTC); routines and quiet hours use it, e.g. `Europe/London` |
 | `GITHUB_TOKEN` | unset; a token raises GitHub's rate limit from 60 to 5,000 requests an hour |
 
 ## Running locally
@@ -97,7 +116,7 @@ docker buildx build --platform linux/arm64 -t matrix-api .   # ARM (e.g. Raspber
 
 Run it, mounting your apps folder:
 ```
-docker run -d -p 3000:3000 -e ADMIN_PASSWORD=change-me \
+docker run -d -p 3000:3000 -e ADMIN_PASSWORD=change-me -e TZ=Europe/London \
   -v ./star_modules:/usr/src/app/star_modules:ro \
   -v matrix-data:/data \
   matrix-api
