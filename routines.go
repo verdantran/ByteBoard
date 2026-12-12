@@ -104,6 +104,7 @@ func (s *Server) saveRoutines(w http.ResponseWriter, change func([]Routine) ([]R
 		return false
 	}
 	s.routines = next
+	go s.publish() // brightness may change; s.mu is held here
 	return true
 }
 
@@ -169,7 +170,11 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Settings need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return
 	}
-	var st Settings
+	// Decode over the current settings, so a client that doesn't send a
+	// section (e.g. an older dashboard without "display") leaves it as is.
+	s.mu.Lock()
+	st := s.settings
+	s.mu.Unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
 		http.Error(w, "Expected settings as JSON.", http.StatusBadRequest)
@@ -180,12 +185,14 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if err := s.store.SaveSettings(st); err != nil {
+		s.mu.Unlock()
 		slog.Error("saving settings", "err", err)
 		http.Error(w, "Could not save settings.", http.StatusInternalServerError)
 		return
 	}
 	s.settings = st
+	s.mu.Unlock()
+	s.publish()
 	writeJSON(w, st)
 }

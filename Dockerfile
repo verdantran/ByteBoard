@@ -27,5 +27,5 @@ COPY --from=build --chown=65532:65532 /out/data /data
 COPY public ./public
 ENV DATA_DIR=/data
 VOLUME /data
-EXPOSE 3000
+EXPOSE 3000 3443
 ENTRYPOINT ["/usr/local/bin/matrix-api"]

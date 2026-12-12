@@ -56,6 +56,16 @@ type Server struct {
 	settings   Settings
 	now        func() time.Time
 
+	// Paired devices and the control channel (devices.go).
+	devices         []Device
+	deviceStatus    map[string]deviceStatus
+	state           DeviceState   // last published
+	stateChanged    chan struct{} // closed and replaced on every change
+	advance         int64
+	queued          *Frame // rendered by skip/show, for the device's next fetch
+	deviceAllowHTTP bool
+	tls             *TLSInfo // nil: HTTPS is off
+
 	previewSem chan struct{} // limits concurrent preview renders
 	installMu  sync.Mutex    // one install, update, upload or removal at a time
 
@@ -68,6 +78,11 @@ func WithStore(st *Store) Option               { return func(s *Server) { s.stor
 func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.github = g } }
 func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
 func WithClock(now func() time.Time) Option    { return func(s *Server) { s.now = now } }
+func WithTLS(info TLSInfo) Option              { return func(s *Server) { s.tls = &info } }
+
+// WithDeviceAllowHTTP lets devices use plain HTTP, e.g. behind a reverse
+// proxy that terminates TLS. Without it device endpoints need HTTPS.
+func WithDeviceAllowHTTP(allow bool) Option { return func(s *Server) { s.deviceAllowHTTP = allow } }
 
 func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 	s := &Server{
@@ -83,6 +98,9 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		auth:       NewAuth(""),
 		settings:   defaultSettings(),
 		now:        time.Now,
+
+		deviceStatus: map[string]deviceStatus{},
+		stateChanged: make(chan struct{}),
 	}
 	for _, o := range opts {
 		o(s)
@@ -97,6 +115,11 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 			slog.Error("reading settings", "err", err)
 		} else {
 			s.settings = st
+		}
+		if ds, err := s.store.Devices(); err != nil {
+			slog.Error("reading devices", "err", err)
+		} else {
+			s.devices = ds
 		}
 	}
 	if err := s.Rescan(); err != nil {
@@ -261,6 +284,7 @@ func (s *Server) Show(ctx context.Context, id string) (Module, error) {
 	}
 	s.index = (idx + 1) % len(s.modules)
 	s.setCurrent(m, img, took)
+	s.queued = s.current
 	return m, nil
 }
 
@@ -357,6 +381,14 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))
 	mux.HandleFunc("POST /api/sources/update", auth.Require(s.handleUpdate))
 	mux.HandleFunc("POST /api/uploads", auth.Require(s.handleUpload))
+	mux.HandleFunc("GET /api/devices", auth.Require(s.handleDevices))
+	mux.HandleFunc("POST /api/devices", auth.Require(s.handleAddDevice))
+	mux.HandleFunc("DELETE /api/devices/{id}", auth.Require(s.handleRemoveDevice))
+	mux.HandleFunc("GET /api/device/tls", auth.Require(s.handleDeviceTLS))
+
+	// Paired matrices: device token, and HTTPS unless DEVICE_ALLOW_HTTP.
+	mux.HandleFunc("GET /api/device/events", s.requireDevice(s.handleDeviceEvents))
+	mux.HandleFunc("GET /api/device/next", s.requireDevice(s.handleDeviceNext))
 
 	// Sign-in.
 	mux.HandleFunc("POST /api/login", auth.handleLogin)

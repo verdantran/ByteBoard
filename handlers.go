@@ -291,6 +291,13 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 	m, _, err := s.RenderNext(r.Context())
+	if err == nil {
+		// Paired devices fetch this frame straight away.
+		s.mu.Lock()
+		s.queued = s.current
+		s.mu.Unlock()
+		s.requestAdvance()
+	}
 	switch {
 	case errors.Is(err, errNoModules):
 		http.Error(w, "No apps can run.", http.StatusConflict)
@@ -318,6 +325,7 @@ func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.requestAdvance() // paired devices fetch it straight away
 	writeJSON(w, view(m, true))
 }
 

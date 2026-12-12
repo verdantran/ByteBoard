@@ -33,13 +33,31 @@ time, and can set its own brightness. Times can run past midnight (23:00–01:00
 **Settings** hold the normal brightness and **quiet hours**: a nightly window with its own brightness (0 turns the
 display off). A routine's own brightness wins over quiet hours. Brightness is a percentage of the panel's safe maximum.
 
-The matrix learns its brightness from the `X-Brightness` header on every `/api/apps/execute` response, and the
-ByteBoard hdk firmware fades to it over two seconds. Set `TZ` so the times match your clock.
+The matrix learns its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk
+firmware fades to it over two seconds. Set `TZ` so the times match your clock.
+
+Settings also hold **playback**: how long each app stays on the matrix (an animation always plays through once
+first), the longest an animation's first loop may hold it, and the transition between apps.
+
+## Devices
+
+A matrix can be **paired** (Settings → Devices). Pairing gives it its own token, shown once and stored only as a
+hash, and has it talk to the server over HTTPS on `TLS_PORT`. The server creates a self-signed certificate in the
+data folder on first start and logs its SHA-256 fingerprint. The firmware's `configure.py` fetches the certificate,
+shows the fingerprint for you to compare with the dashboard's, and the matrix then pins that exact certificate. Browsers
+will warn about it, since no authority signed it; that's expected.
+
+A paired matrix keeps one request open to `/api/device/events`. The server answers it as soon as brightness,
+playback settings or the schedule change, or when you skip or show an app, so changes reach the matrix within a
+second or two. It fetches images from `/api/device/next` when it's ready for the next one. Removing a device revokes
+its token at once.
+
+Unpaired matrices keep working through `/api/apps/execute` over plain HTTP.
 
 ## Endpoints
 
 Reads are open, so the matrix can poll without credentials. Endpoints that change state need the admin password.
-Apps are named by `?id=`.
+Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
@@ -66,8 +84,14 @@ Apps are named by `?id=`.
 | GET | `/api/routines` | | Routines: when they run and which apps they show |
 | POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}` |
 | PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
-| GET | `/api/settings` | | Brightness and quiet hours |
-| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}}` |
+| GET | `/api/settings` | | Brightness, quiet hours and playback |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000}}`. Sections left out keep their saved values. |
+| GET | `/api/devices` | ✓ | Paired devices: name, online, last seen, address, firmware, MAC and whether it has the latest settings |
+| POST | `/api/devices` | ✓ | `{"name"}` → pairs a device; the response holds its token, which is never shown again |
+| DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
+| GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}`: what pairing needs |
+| GET | `/api/device/events?v=` | device | The device's state as JSON: `{"version", "brightness", "display", "advance"}`. Answers at once if `v` isn't the current version, otherwise waits up to 25 s for a change |
+| GET | `/api/device/next` | device | The next image, like `/api/apps/execute`, or the one a skip or show just put up |
 | GET | `/api/sources/catalog?repo=&commit=` | ✓ | Every app in a repository at a commit: its manifest text and a category guessed from it. Built once per commit (~15 s for ~900 apps) and kept in `data/catalogs/` |
 | DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (its installed apps stay) |
 | POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie: 30 days with `remember`, otherwise until the browser closes (at most 12 hours) |
@@ -84,14 +108,20 @@ curl -X POST -H "Authorization: Bearer $ADMIN_PASSWORD" http://localhost:3000/ap
 ```
 
 Wrong passwords are answered after a one-second delay, one at a time. State-changing requests sent by a browser from
-another site are rejected. Sessions are held in memory, so a restart signs everyone out. Without HTTPS the password
-travels unencrypted, so keep the API on your LAN or behind an HTTPS proxy such as Caddy or Tailscale.
+another site are rejected. Sessions are held in memory, so a restart signs everyone out. Over plain HTTP the password
+travels unencrypted: use the dashboard on `https://…:3443` (accepting the certificate warning once), keep the API on
+your LAN, or put it behind an HTTPS proxy such as Caddy or Tailscale.
+
+Paired devices send `Authorization: Bearer <device token>`. Device tokens only work on the device endpoints, and the
+admin password doesn't work there. Set `DEVICE_ALLOW_HTTP=1` only if a proxy in front terminates TLS.
 
 ## Configuration (environment)
 
 | Variable | Default |
 |---|---|
 | `PORT` | `3000` |
+| `TLS_PORT` | `3443`; HTTPS with the server's own certificate (needs `DATA_DIR`); `off` disables it |
+| `DEVICE_ALLOW_HTTP` | unset; `1` lets devices use plain HTTP, for a TLS-terminating proxy |
 | `STAR_MODULES_DIR` | `star_modules` |
 | `PIXLET_BIN` | `pixlet` |
 | `RENDER_TIMEOUT` | `30s` |
@@ -117,14 +147,15 @@ docker buildx build --platform linux/arm64 -t matrix-api .   # ARM (e.g. Raspber
 
 Run it, mounting your apps folder:
 ```
-docker run -d -p 3000:3000 -e ADMIN_PASSWORD=change-me -e TZ=Europe/London \
+docker run -d -p 3000:3000 -p 3443:3443 -e ADMIN_PASSWORD=change-me -e TZ=Europe/London \
   -v ./star_modules:/usr/src/app/star_modules:ro \
   -v matrix-data:/data \
   matrix-api
 ```
 
 The container runs as a non-root user (UID 65532), so the mounted `star_modules` files must be readable by that user.
-A named volume for `/data` keeps saved config and added apps across upgrades; if you bind-mount a folder instead, it
+A named volume for `/data` keeps saved config, added apps, paired devices and the TLS certificate across upgrades
+(a new certificate would mean pairing every matrix again); if you bind-mount a folder instead, it
 must be writable by UID 65532.
 
 ### Publishing to a registry

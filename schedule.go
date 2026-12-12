@@ -51,13 +51,55 @@ type QuietHours struct {
 type Settings struct {
 	Brightness int        `json:"brightness"` // 0-100, a share of the panel's safe maximum
 	QuietHours QuietHours `json:"quietHours"`
+	Display    Display    `json:"display"`
+}
+
+// Display is how the matrix plays images. The firmware receives it over the
+// device event channel and keeps a copy, so it applies after a restart too.
+type Display struct {
+	// DwellSeconds is the least time an app stays on the matrix. The device
+	// asks for the next app once this has passed and the app has played
+	// through at least once.
+	DwellSeconds int `json:"dwellSeconds"`
+	// MaxHoldSeconds cuts off an animation that is still on its first loop
+	// after this long, so one long file can't hold the matrix.
+	MaxHoldSeconds int `json:"maxHoldSeconds"`
+	// Transition is "random", "none" or one of transitionStyles.
+	Transition   string `json:"transition"`
+	TransitionMs int    `json:"transitionMs"`
+}
+
+var transitionStyles = []string{"crossfade", "push", "slide", "dissolve"}
+
+func defaultDisplay() Display {
+	return Display{DwellSeconds: 10, MaxHoldSeconds: 60, Transition: "random", TransitionMs: 500}
 }
 
 func defaultSettings() Settings {
 	return Settings{
 		Brightness: defaultBrightness,
 		QuietHours: QuietHours{Start: "23:00", End: "07:00", Brightness: 5},
+		Display:    defaultDisplay(),
 	}
+}
+
+func (d Display) validate() error {
+	if d.DwellSeconds < 3 || d.DwellSeconds > 600 {
+		return errors.New("Time per app must be 3 to 600 seconds.")
+	}
+	if d.MaxHoldSeconds < 10 || d.MaxHoldSeconds > 900 {
+		return errors.New("Longest first loop must be 10 to 900 seconds.")
+	}
+	if d.MaxHoldSeconds < d.DwellSeconds {
+		return errors.New("Longest first loop can't be shorter than the time per app.")
+	}
+	if d.Transition != "random" && d.Transition != "none" && !slices.Contains(transitionStyles, d.Transition) {
+		return errors.New("Unknown transition.")
+	}
+	if d.TransitionMs < 0 || d.TransitionMs > 3000 {
+		return errors.New("Transition length must be 0 to 3000 ms.")
+	}
+	return nil
 }
 
 // minutes parses "HH:MM" into minutes after midnight.
@@ -144,7 +186,7 @@ func (st *Settings) validate() error {
 	if _, err := minutes(st.QuietHours.End); err != nil {
 		return fmt.Errorf("Quiet hours end: %w", err)
 	}
-	return nil
+	return st.Display.validate()
 }
 
 func newRoutineID() string {

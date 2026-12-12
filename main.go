@@ -4,8 +4,10 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,12 +25,26 @@ func main() {
 		os.Exit(1)
 	}
 
-	opts := []Option{WithRenderTimeout(timeout)}
+	tlsPort := env("TLS_PORT", "3443")
+	opts := []Option{WithRenderTimeout(timeout), WithDeviceAllowHTTP(os.Getenv("DEVICE_ALLOW_HTTP") == "1")}
+	var tlsCert *tls.Certificate
 	if dataDir := env("DATA_DIR", "data"); dataDir != "off" {
 		if store, err := OpenStore(dataDir); err != nil {
 			slog.Warn("data directory unavailable: saving config and adding apps are disabled", "dir", dataDir, "err", err)
 		} else {
 			opts = append(opts, WithStore(store), WithGitHub(NewGitHub(os.Getenv("GITHUB_TOKEN"))))
+			if tlsPort != "off" {
+				// The certificate lives in the data folder, so it survives
+				// restarts and devices that pinned it keep working.
+				if cert, certPEM, err := store.LoadOrCreateTLS(); err != nil {
+					slog.Warn("HTTPS disabled: could not load or create the certificate", "err", err)
+				} else {
+					tlsCert = &cert
+					info := tlsInfo(tlsPort, cert, certPEM)
+					opts = append(opts, WithTLS(info))
+					slog.Info("TLS certificate", "sha256", info.Fingerprint)
+				}
+			}
 		}
 	}
 
@@ -49,14 +65,30 @@ func main() {
 		mux.Handle("/", dashboardHeaders(http.FileServer(http.Dir(publicDir))))
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	// Requests see shutdown through their context, so held device event
+	// requests end at once instead of delaying it.
+	base := func(net.Listener) context.Context { return ctx }
+
 	httpSrv := &http.Server{
 		Addr:              ":" + port,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       base,
 	}
-
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// HTTPS serves the same API and dashboard. Paired devices must use it;
+	// plain HTTP stays for the dashboard and for firmware that predates it.
+	var tlsSrv *http.Server
+	if tlsCert != nil {
+		tlsSrv = &http.Server{
+			Addr:              ":" + tlsPort,
+			Handler:           mux,
+			ReadHeaderTimeout: 10 * time.Second,
+			BaseContext:       base,
+			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{*tlsCert}, MinVersion: tls.VersionTLS12},
+		}
+	}
 
 	go func() {
 		slog.Info("listening", "addr", "http://localhost:"+port)
@@ -66,10 +98,23 @@ func main() {
 		}
 	}()
 
+	if tlsSrv != nil {
+		go func() {
+			slog.Info("listening", "addr", "https://localhost:"+tlsPort)
+			if err := tlsSrv.ListenAndServeTLS("", ""); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				slog.Error("HTTPS server stopped", "err", err)
+				os.Exit(1)
+			}
+		}()
+	}
+
 	<-ctx.Done()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutdownCtx)
+	if tlsSrv != nil {
+		tlsSrv.Shutdown(shutdownCtx)
+	}
 }
 
 func env(key, fallback string) string {

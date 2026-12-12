@@ -26,7 +26,7 @@
 
 <div style="display: flex; flex-direction: column; gap: 10px">
   <h1 class="big">Settings</h1>
-  <p class="muted" style="margin: 0; font-size: 16px; max-width: 60ch">Brightness and quiet hours for the matrix. It fades to a new brightness rather than jumping, within about ten seconds of saving.</p>
+  <p class="muted" style="margin: 0; font-size: 16px; max-width: 60ch">Brightness, quiet hours and how the matrix plays apps. A paired matrix picks up changes within a second or two; older firmware within about ten seconds.</p>
 </div>
 
 <div class="notice" id="unavailable" hidden>
@@ -62,6 +62,39 @@
         </div>
       </div>
     </div>
+
+    <div class="card">
+      <span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0">Playback</h2><span class="hint">Used by paired matrices on firmware with the device channel.</span></span>
+      <div class="row">
+        <div class="field grow" style="flex-basis: 160px">
+          <label for="dwell">Time per app (seconds)</label>
+          <input class="input mono" id="dwell" type="number" min="3" max="600" step="1" required>
+          <span class="hint">An animation always plays through at least once.</span>
+        </div>
+        <div class="field grow" style="flex-basis: 160px">
+          <label for="max-hold">Longest first loop (seconds)</label>
+          <input class="input mono" id="max-hold" type="number" min="10" max="900" step="1" required>
+          <span class="hint">Cuts off a very long animation.</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="field grow" style="flex-basis: 160px">
+          <label for="transition">Transition</label>
+          <select class="input" id="transition">
+            <option value="random">Random</option>
+            <option value="crossfade">Crossfade</option>
+            <option value="push">Push left</option>
+            <option value="slide">Slide up</option>
+            <option value="dissolve">Dissolve</option>
+            <option value="none">None</option>
+          </select>
+        </div>
+        <div class="field grow" style="flex-basis: 160px">
+          <label for="transition-ms">Transition length (ms)</label>
+          <input class="input mono" id="transition-ms" type="number" min="0" max="3000" step="50" required>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="side">
@@ -80,7 +113,39 @@
     </div>
   </div>
 </form>
+
+<section class="card" id="devices-card" aria-labelledby="devices-title">
+  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap">
+    <span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0" id="devices-title">Devices</h2><span class="hint" style="max-width: 60ch">Each matrix gets its own token and talks to the server over HTTPS, checking it against the certificate below. Removing a device revokes its token.</span></span>
+    <form id="pair-form" class="row" style="gap: 8px; flex-wrap: nowrap" novalidate>
+      <input class="input" id="pair-name" placeholder="Name, e.g. Kitchen" maxlength="40" aria-label="New device name" style="width: 220px">
+      <button class="btn primary" type="submit" id="pair"><span class="label">Pair a device</span></button>
+    </form>
+  </div>
+  <div id="device-list" style="display: flex; flex-direction: column; gap: 8px"></div>
+  <div class="notice info" id="tls-info" style="flex-direction: column; gap: 6px"></div>
+</section>
 </div>
 </div>
+
+<dialog id="token-dialog" aria-labelledby="token-title">
+  <form method="dialog">
+    <h2 id="token-title" style="margin: 0">Pair <span id="token-device"></span></h2>
+    <p class="muted" style="margin: 0; font-size: 14px">Plug the matrix in over USB and run this from the firmware folder. It shows the server’s certificate fingerprint: check it matches the one below before you accept.</p>
+    <pre class="chip" id="token-cmd" style="white-space: pre-wrap; word-break: break-all; margin: 0; padding: 12px"></pre>
+    <div class="field">
+      <label for="token-value">Device token, paste it when asked</label>
+      <div class="row" style="gap: 8px; flex-wrap: nowrap">
+        <input class="input mono" id="token-value" readonly>
+        <button class="btn" type="button" id="token-copy">Copy</button>
+      </div>
+      <span class="hint">Shown only now. If you lose it, remove the device and pair it again.</span>
+    </div>
+    <span class="hint">Certificate fingerprint (SHA-256): <span class="mono" id="token-fp" style="word-break: break-all"></span></span>
+    <div style="display: flex; gap: 8px; justify-content: flex-end">
+      <button class="btn primary" value="close">Done</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

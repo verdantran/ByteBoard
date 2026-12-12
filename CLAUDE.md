@@ -13,7 +13,7 @@ A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LE
 ## Licensing and naming: check on every change that touches these
 
 The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image), and forks of
-`tidbyt/hdk` and `tidbyt/community` (`verdantran/hdk`, `verdantran/community`).
+`tidbyt/hdk` and `tidbyt/community` (`verdantran/byteboard-hdk`, `verdantran/community`).
 
 - **Trademarks:** Apache 2.0 grants no trademark rights (section 6). Never use "Tidbyt" in the product name, wordmark,
   page titles, image names, repo names or logos, and never imply ByteBoard is official or endorsed. Describing
@@ -37,8 +37,11 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 
 ## Layout
 
-- `main.go`: env config (`PORT`, `STAR_MODULES_DIR`, `PIXLET_BIN`, `RENDER_TIMEOUT`, `ADMIN_PASSWORD`, `DATA_DIR`,
-  `GITHUB_TOKEN`) and the dashboard's security headers (CSP).
+- `main.go`: env config (`PORT`, `TLS_PORT`, `STAR_MODULES_DIR`, `PIXLET_BIN`, `RENDER_TIMEOUT`, `ADMIN_PASSWORD`,
+  `DATA_DIR`, `DEVICE_ALLOW_HTTP`, `GITHUB_TOKEN`), the HTTP and HTTPS listeners, and the dashboard's security headers (CSP).
+- `tls.go`: the server's self-signed certificate, created once in `DATA_DIR/tls/`. Devices pin it, so never
+  regenerate or rotate it automatically.
+- `devices.go`: paired devices (token hashes in `devices.json`), the `/api/device/events` long-poll and `/api/device/next`.
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
   apps. All writes go through `os.Root` inside `DATA_DIR`.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
@@ -48,10 +51,18 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 
 ## The firmware contract
 
-The matrix runs ByteBoard's hdk firmware (`../hdk`), which polls `/api/apps/execute` every ~10 s. Besides the WebP
-body it reads one response header: `X-Brightness` (integer 0–100, a share of the panel's safe maximum; 0 is off),
-sent on every response including `204`. The firmware fades to it over 2 s. Changing this header's name or meaning
-needs a matching firmware change.
+The matrix runs ByteBoard's hdk firmware (`../hdk`). Changing anything below needs a matching firmware change.
+
+- **Unpaired (legacy):** polls `/api/apps/execute` every ~10 s over HTTP. Besides the WebP body it reads
+  `X-Brightness` (integer 0–100, a share of the panel's safe maximum; 0 is off), sent on every response including
+  `204`. The firmware fades to it over 2 s. Keep this endpoint working.
+- **Paired:** HTTPS to `TLS_PORT`, pinning the server's certificate, with `Authorization: Bearer bbd_…`,
+  `X-Firmware-Version` and `X-Device-MAC` on every request.
+  - `GET /api/device/events?v=<version>` (no `v` on first call): JSON `{"version", "brightness", "display":
+    {"dwellSeconds", "maxHoldSeconds", "transition", "transitionMs"}, "advance"}`. Held up to 25 s when nothing has
+    changed. A change in `advance` means fetch the next image now. Transition names match the firmware's effects.
+  - `GET /api/device/next`: WebP (or `204`) plus `X-Brightness` and `X-App-Id`, like `/api/apps/execute`.
+  - `401` means the token was revoked; `403` means the request wasn't over TLS.
 
 ## Conventions
 
