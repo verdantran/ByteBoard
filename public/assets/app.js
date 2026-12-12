@@ -1,4 +1,4 @@
-import { api, $, h, toast, busy, setLabel, replay, loginURL, icons } from './common.js';
+import { api, $, h, toast, busy, setLabel, replay, loginURL, icons, retryText } from './common.js';
 import { Matrix, scenes } from './led.js';
 
 const id = new URLSearchParams(location.search).get('id') || '';
@@ -44,12 +44,17 @@ async function load() {
     : `Failed · ${where}`;
   if (f) {
     $('#failed').hidden = false;
-    $('#failed').replaceChildren(h('span.error-text', { text: f.error }));
+    $('#failed').replaceChildren(h('span.error-text', { text: f.error }), h('span.muted', { style: 'display: block; margin-top: 6px; font-size: 13px', text: retryText(f) }));
   }
 
   const authed = st.auth.authenticated;
   $('#show').hidden = !authed || idx < 0;
   $('#remove').hidden = !authed || !app.removable;
+  if (app.codeUrl?.startsWith('https://github.com/')) {
+    $('#code').href = app.codeUrl;
+    $('#code').hidden = false;
+    if (!$('#code svg')) $('#code').insertAdjacentHTML('beforeend', icons.external);
+  }
 
   renderPreview({ fresh: false });
   await loadConfig(authed);

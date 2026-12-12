@@ -27,7 +27,7 @@
 <div class="row" style="justify-content: space-between; align-items: flex-end">
   <div style="display: flex; flex-direction: column; gap: 10px">
     <h1 class="big">Routines</h1>
-    <p class="muted" style="margin: 0; font-size: 16px; max-width: 62ch">Show chosen apps at chosen times, like tube status and train times on weekday mornings. While a routine runs, the matrix shows only its apps.</p>
+    <p class="muted" style="margin: 0; font-size: 16px; max-width: 62ch">Show chosen apps, or a playlist, at chosen times, like tube status and train times on weekday mornings. While a routine runs, the matrix shows only its apps.</p>
   </div>
   <button class="btn primary" id="new" type="button"></button>
 </div>
@@ -62,7 +62,15 @@
     <span class="hint" id="overnight" hidden>Runs past midnight, finishing the next morning.</span>
     <fieldset class="field">
       <legend>Apps <span class="field-id" id="app-count"></span></legend>
+      <div class="seg" id="app-mode" role="group" aria-label="Choose apps or a playlist">
+        <button type="button" data-mode="apps" aria-pressed="true">Pick apps</button>
+        <button type="button" data-mode="playlist" aria-pressed="false">Use a playlist</button>
+      </div>
       <div class="app-picks" id="apps"></div>
+      <div id="playlist-field" hidden style="display: flex; flex-direction: column; gap: 6px">
+        <select class="input" id="playlist" aria-label="Playlist"></select>
+        <span class="hint" id="playlist-hint">Plays whatever is in the playlist, including later changes to it.</span>
+      </div>
     </fieldset>
     <label class="check"><span style="display: flex; flex-direction: column; gap: 2px">Only show these apps during the routine<span class="hint" style="font-weight: 400">Keeps them out of the normal rotation the rest of the time.</span></span><input type="checkbox" id="hide"></label>
     <label class="check"><span style="display: flex; flex-direction: column; gap: 2px">Set brightness while it runs<span class="hint" style="font-weight: 400">Overrides normal brightness and quiet hours.</span></span><input type="checkbox" id="use-brightness"></label>

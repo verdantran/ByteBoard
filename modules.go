@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -37,6 +38,9 @@ type Module struct {
 type FailedModule struct {
 	Module Module `json:"module"`
 	Error  string `json:"error"`
+	// Attempts counts failed renders; NextRetry is when it's tried again.
+	Attempts  int       `json:"attempts"`
+	NextRetry time.Time `json:"nextRetry"`
 }
 
 // configEntry is one item of a config.json: {"id": "...", "value": ...}.

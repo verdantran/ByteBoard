@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -54,6 +55,7 @@ type Server struct {
 	schemas    map[string]json.RawMessage
 	trees      map[string]treeListing // repository listings per commit
 	routines   []Routine
+	playlists  Playlists
 	settings   Settings
 	now        func() time.Time
 
@@ -112,6 +114,11 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 			slog.Error("reading routines", "err", err)
 		} else {
 			s.routines = rs
+		}
+		if ps, err := s.store.Playlists(); err != nil {
+			slog.Error("reading playlists", "err", err)
+		} else {
+			s.playlists = ps
 		}
 		if st, err := s.store.Settings(); err != nil {
 			slog.Error("reading settings", "err", err)
@@ -213,12 +220,31 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 // eligibleLocked says which apps the schedule lets play right now.
 // Caller holds s.mu.
 func (s *Server) eligibleLocked() (Plan, func(string) bool) {
-	plan := planAt(s.now(), s.routines, s.settings)
+	plan := planAt(s.now(), s.routinesLocked(), s.settings)
 	exists := map[string]bool{}
 	for _, m := range s.modules {
 		exists[m.ID] = true
 	}
-	return plan, plan.eligible(s.routines, func(id string) bool { return exists[id] })
+	ok := plan.eligible(s.routinesLocked(), func(id string) bool { return exists[id] })
+	// A running routine decides; otherwise the chosen playlist narrows the
+	// rotation, if any of its apps can play.
+	for _, r := range plan.Active {
+		if slices.ContainsFunc(r.Apps, func(id string) bool { return exists[id] }) {
+			return plan, ok
+		}
+	}
+	if apps := s.playlistAppsLocked(); apps != nil {
+		in := map[string]bool{}
+		for _, id := range apps {
+			if exists[id] && ok(id) {
+				in[id] = true
+			}
+		}
+		if len(in) > 0 {
+			return plan, func(id string) bool { return in[id] }
+		}
+	}
+	return plan, ok
 }
 
 // nextEligibleLocked is the index of the skip-th app, counting from s.index,
@@ -248,10 +274,80 @@ func (s *Server) nextEligibleLocked(skip int) int {
 func (s *Server) failLocked(idx int, m Module, err error) {
 	slog.Warn("module failed, removing from rotation", "module", m.ID, "err", err)
 	s.modules = append(s.modules[:idx:idx], s.modules[idx+1:]...)
-	s.failed = append(s.failed, FailedModule{Module: m, Error: err.Error()})
+	s.failed = append(s.failed, FailedModule{Module: m, Error: err.Error(), Attempts: 1, NextRetry: s.now().Add(retryDelay(1))})
 	if idx < s.index {
 		s.index--
 	}
+}
+
+// retryDelay is how long to wait before trying a failed app again: 5
+// minutes, then 15, 45, about 2 hours, then every 6 hours. Most failures are
+// a service being down or a network blip, which pass.
+func retryDelay(attempts int) time.Duration {
+	d := 5 * time.Minute
+	for i := 1; i < attempts && d < maxRetryDelay; i++ {
+		d *= 3
+	}
+	return min(d, maxRetryDelay)
+}
+
+const maxRetryDelay = 6 * time.Hour
+
+// RetryFailed renders the failed apps that are due another try. One that
+// renders goes back into the rotation, at the end; one that fails waits
+// longer. It returns how many came back.
+func (s *Server) RetryFailed(ctx context.Context) int {
+	s.mu.Lock()
+	now, gen := s.now(), s.generation
+	var due []Module
+	for _, f := range s.failed {
+		if !now.Before(f.NextRetry) {
+			due = append(due, f.Module)
+		}
+	}
+	s.mu.Unlock()
+
+	back := 0
+	for _, m := range due {
+		select {
+		case s.previewSem <- struct{}{}: // shares the limit with previews
+		case <-ctx.Done():
+			return back
+		}
+		_, _, err := s.render(ctx, m)
+		<-s.previewSem
+		if ctx.Err() != nil {
+			return back
+		}
+		s.mu.Lock()
+		if gen != s.generation {
+			s.mu.Unlock()
+			return back // a rescan reset the lists
+		}
+		i := slices.IndexFunc(s.failed, func(f FailedModule) bool { return f.Module.ID == m.ID })
+		if i < 0 {
+			s.mu.Unlock()
+			continue // removed meanwhile
+		}
+		f := s.failed[i]
+		if err == nil {
+			s.failed = slices.Delete(s.failed, i, i+1)
+			s.modules = append(s.modules, f.Module) // its config may have changed meanwhile
+			back++
+			slog.Info("module works again, back in rotation", "module", m.ID, "attempts", f.Attempts)
+		} else {
+			f.Attempts++
+			f.Error = err.Error()
+			f.NextRetry = s.now().Add(retryDelay(f.Attempts))
+			s.failed[i] = f
+			slog.Info("module still failing", "module", m.ID, "attempts", f.Attempts, "next", f.NextRetry.Format(time.RFC3339))
+		}
+		s.mu.Unlock()
+	}
+	if back > 0 {
+		s.publish() // devices may be waiting with nothing to show
+	}
+	return back
 }
 
 // setCurrent records the frame now on the matrix. Caller holds s.mu.
@@ -371,6 +467,12 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("DELETE /api/apps", auth.Require(s.handleRemove))
 	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
 	mux.HandleFunc("POST /api/routines", auth.Require(s.handleCreateRoutine))
+	mux.HandleFunc("GET /api/playlists", s.handlePlaylists)
+	mux.HandleFunc("POST /api/playlists", auth.Require(s.handleCreatePlaylist))
+	mux.HandleFunc("PUT /api/playlists/active", auth.Require(s.handleActivePlaylist))
+	mux.HandleFunc("PUT /api/playlists/{id}", auth.Require(s.handleUpdatePlaylist))
+	mux.HandleFunc("DELETE /api/playlists/{id}", auth.Require(s.handleDeletePlaylist))
+	mux.HandleFunc("POST /api/message", auth.Require(s.handleMessage))
 	mux.HandleFunc("PUT /api/routines/{id}", auth.Require(s.handleUpdateRoutine))
 	mux.HandleFunc("DELETE /api/routines/{id}", auth.Require(s.handleDeleteRoutine))
 	mux.HandleFunc("PUT /api/settings", auth.Require(s.handlePutSettings))

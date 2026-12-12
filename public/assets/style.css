@@ -201,6 +201,8 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .remember input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
 
 .tile-desc { font-size: 12.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; }
+.tile-code { position: relative; z-index: 2; pointer-events: auto; align-self: flex-start; flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin: -4px -4px 0 0; border-radius: 8px; color: var(--text-3); transition: color .15s, background .15s; }
+.tile-code:hover, .tile-code:focus-visible { color: var(--text); background: var(--raised); }
 .traits { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; position: relative; z-index: 2; pointer-events: auto; cursor: pointer; }
 .trait { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); color: var(--text-2); font-size: 11px; font-weight: 500; white-space: nowrap; cursor: help; }
 .trait svg { flex: none; opacity: .85; }
@@ -263,3 +265,14 @@ body.gated .page { visibility: hidden; }
 @keyframes shimmer { to { background-position: -300% 0; } }
 @media (prefers-reduced-motion: reduce) { .cat, .cats-loading { animation: none; } .cats-loading { color: var(--text-3); } }
 
+
+/* Home: playlists and messages */
+.playlist-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.playlist-bar .cat:disabled { cursor: default; }
+.playlist-bar .link { margin-left: 4px; }
+.message { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.message-row { display: flex; gap: 8px; }
+.message-row .input { flex: 1; min-width: 0; }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; }
+.swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--c); box-shadow: inset 0 0 0 3px var(--surface); transition: transform .12s, border-color .15s; }
+.swatch[aria-checked="true"] { border-color: var(--text); transform: scale(1.08); }

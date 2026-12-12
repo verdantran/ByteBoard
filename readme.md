@@ -66,15 +66,16 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 |---|---|---|---|
 | GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Apps that fail are moved to the failed list. The `X-Brightness` header (0–100) says how bright the matrix should be. |
 | GET | `/api/apps/current` | | The last image sent to the matrix, without advancing (`204` if nothing yet) |
-| GET | `/api/apps` | | JSON list of apps in the rotation. `config` is only included when signed in; `hasConfig` says whether there is one. |
-| GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden as above) |
-| GET | `/api/status` | | Rotation size, failed count, the current app, the next ones, and what the server allows |
+| GET | `/api/apps` | | JSON list of apps in the rotation. `config` is only included when signed in; `hasConfig` says whether there is one. Apps added from GitHub have `codeUrl`, their source at the commit installed. |
+| GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden as above), with `attempts` and `nextRetry`. Failed apps are tried again after 5 min, 15 min, 45 min, about 2 h, then every 6 h, and rejoin the rotation once they render. Saving an app's config retries it within a minute. |
+| GET | `/api/status` | | Rotation size, failed count, the current app, the next ones, and what the server allows. `schedule` includes the brightness, the chosen playlist's name and the `display` playback settings, so the dashboard's matrix transitions as the real one does. |
 | GET | `/api/apps/preview?id=` | | Renders an app without touching the rotation (cached for a minute) |
 | GET | `/api/apps/schema?id=` | | The app's settings schema from pixlet, as JSON |
 | POST | `/api/apps/preview?id=` | ✓ | Renders an app with the config in the body, without saving it |
 | GET / PUT | `/api/apps/config?id=` | ✓ | Reads or saves an app's config (saved to the data folder) |
 | POST | `/api/apps/skip` | ✓ | Moves the matrix on to the next app |
 | POST | `/api/apps/show?id=` | ✓ | Puts an app on the matrix now; the rotation carries on from it |
+| POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB"}` (text up to 200 characters, one line) → shows the message on the matrix now, scrolling if it's long; then the rotation carries on |
 | DELETE | `/api/apps?id=` | ✓ | Removes an app you added (apps in `star_modules` can't be removed) |
 | POST | `/api/rescan` | ✓ | Rescans the apps and clears the failed list |
 | POST | `/api/sources/browse` | ✓ | `{"repo": "owner/repo", "ref": "main"}` → the apps in a GitHub repository |
@@ -86,8 +87,12 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's apps to the latest commit of its branch |
 | POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → adds an uploaded app |
 | GET | `/api/routines` | | Routines: when they run and which apps they show |
-| POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}` |
+| POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}`. Give `"playlist": id` in place of `apps` to play a playlist, following changes to it. |
 | PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
+| GET | `/api/playlists` | | `{"active": id or "", "playlists": [{"id", "name", "apps": [ids]}]}` |
+| POST | `/api/playlists` | ✓ | Creates a playlist: `{"name", "apps": [ids]}` |
+| PUT / DELETE | `/api/playlists/{id}` | ✓ | Changes or deletes a playlist. One a routine plays can't be deleted. |
+| PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` chooses which apps the rotation plays ("" for all). A running routine still takes over; the matrix moves on at once. |
 | GET | `/api/settings` | | Brightness, quiet hours and playback |
 | PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Sections left out keep their saved values. |
 | GET | `/api/devices` | ✓ | Paired devices: name, online, last seen, address, firmware, MAC and whether it has the latest settings |

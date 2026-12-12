@@ -122,7 +122,7 @@ func (s *Store) SaveDevices(ds []Device) error {
 // computeStateLocked is the device state the schedule and settings call for
 // now, without a version. Caller holds s.mu.
 func (s *Server) computeStateLocked() DeviceState {
-	p := planAt(s.now(), s.routines, s.settings)
+	p := planAt(s.now(), s.routinesLocked(), s.settings)
 	return DeviceState{Brightness: p.Brightness, Display: s.settings.Display, Advance: s.advance}
 }
 

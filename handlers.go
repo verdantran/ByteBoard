@@ -7,7 +7,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"path"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -21,11 +23,16 @@ type appView struct {
 	Config       json.RawMessage `json:"config"`
 	HasConfig    bool            `json:"hasConfig"`
 	Removable    bool            `json:"removable"`
+	// CodeURL is the app's source on GitHub at the commit installed, for
+	// apps added from a repository.
+	CodeURL string `json:"codeUrl,omitempty"`
 }
 
 type failedView struct {
-	Module appView `json:"module"`
-	Error  string  `json:"error"`
+	Module    appView   `json:"module"`
+	Error     string    `json:"error"`
+	Attempts  int       `json:"attempts"`
+	NextRetry time.Time `json:"nextRetry"`
 }
 
 func view(m Module, showConfig bool) appView {
@@ -78,12 +85,33 @@ func (s *Server) handleCurrent(w http.ResponseWriter, r *http.Request) {
 	writeImage(w, cur.Module, cur.Image)
 }
 
+// codeLinks returns a lookup from app ID to the app's source on GitHub, at
+// the commit it was installed from.
+func (s *Server) codeLinks() func(id string) string {
+	var sources []Source
+	if s.store != nil {
+		sources, _ = s.store.Sources()
+	}
+	return func(id string) string {
+		for _, src := range sources {
+			prefix := path.Join(githubDir, src.Owner, src.Repo) + "/"
+			if rest, ok := strings.CutPrefix(id, prefix); ok && shaRe.MatchString(src.Commit) && validAppDir(rest) {
+				return "https://github.com/" + src.Owner + "/" + src.Repo + "/blob/" + src.Commit + "/" + rest
+			}
+		}
+		return ""
+	}
+}
+
 func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	show := s.auth.Authenticated(r)
+	code := s.codeLinks()
 	s.mu.Lock()
 	out := make([]appView, 0, len(s.modules))
 	for _, m := range s.modules {
-		out = append(out, view(m, show))
+		v := view(m, show)
+		v.CodeURL = code(m.ID)
+		out = append(out, v)
 	}
 	s.mu.Unlock()
 	writeJSON(w, out)
@@ -91,10 +119,13 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
 	show := s.auth.Authenticated(r)
+	code := s.codeLinks()
 	s.mu.Lock()
 	out := make([]failedView, 0, len(s.failed))
 	for _, f := range s.failed {
-		out = append(out, failedView{Module: view(f.Module, show), Error: f.Error})
+		v := view(f.Module, show)
+		v.CodeURL = code(f.Module.ID)
+		out = append(out, failedView{Module: v, Error: f.Error, Attempts: f.Attempts, NextRetry: f.NextRetry})
 	}
 	s.mu.Unlock()
 	writeJSON(w, out)
@@ -281,6 +312,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	for i := range s.failed {
 		if s.failed[i].Module.ID == m.ID {
 			s.failed[i].Module.Config, s.failed[i].Module.args = raw, args
+			s.failed[i].NextRetry = time.Time{} // new settings may fix it: retry soon
 		}
 	}
 	delete(s.previews, m.ID)

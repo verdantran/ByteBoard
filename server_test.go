@@ -217,3 +217,60 @@ def main(config):
 		t.Fatalf("failed = %+v", s.failed)
 	}
 }
+
+func TestRetryDelay(t *testing.T) {
+	want := []time.Duration{5 * time.Minute, 15 * time.Minute, 45 * time.Minute, 135 * time.Minute, 6 * time.Hour, 6 * time.Hour}
+	for i, w := range want {
+		if got := retryDelay(i + 1); got != w {
+			t.Errorf("retryDelay(%d) = %v, want %v", i+1, got, w)
+		}
+	}
+}
+
+func TestRetryFailed(t *testing.T) {
+	dir := t.TempDir()
+	for _, f := range []string{"a.star", "flaky.star"} {
+		writeFile(t, filepath.Join(dir, f), "")
+	}
+	fail := map[string]bool{"flaky.star": true}
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	s, err := NewServer(dir, fakeRenderer{fail: fail}, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for range 2 {
+		s.RenderNext(ctx)
+	}
+	if len(s.failed) != 1 || s.failed[0].Attempts != 1 || !s.failed[0].NextRetry.Equal(now.Add(5*time.Minute)) {
+		t.Fatalf("failed = %+v", s.failed)
+	}
+
+	// Not due yet: nothing is tried.
+	now = now.Add(4 * time.Minute)
+	if n := s.RetryFailed(ctx); n != 0 || s.failed[0].Attempts != 1 {
+		t.Fatalf("early retry: back %d, failed %+v", n, s.failed)
+	}
+	// Due, still failing: waits longer.
+	now = now.Add(time.Minute)
+	if n := s.RetryFailed(ctx); n != 0 || s.failed[0].Attempts != 2 || !s.failed[0].NextRetry.Equal(now.Add(15*time.Minute)) {
+		t.Fatalf("second try: back %d, failed %+v", n, s.failed)
+	}
+	// Fixed: back in the rotation.
+	fail["flaky.star"] = false
+	now = now.Add(15 * time.Minute)
+	if n := s.RetryFailed(ctx); n != 1 || len(s.failed) != 0 || len(s.modules) != 2 {
+		t.Fatalf("recovery: back %d, failed %+v, modules %d", n, s.failed, len(s.modules))
+	}
+	seen := map[string]bool{}
+	for range 2 {
+		m, _, err := s.RenderNext(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[filepath.Base(m.StarFilePath)] = true
+	}
+	if !seen["flaky.star"] || !seen["a.star"] {
+		t.Fatalf("rotation after recovery = %v", seen)
+	}
+}

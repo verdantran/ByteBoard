@@ -90,6 +90,20 @@ func main() {
 		}
 	}
 
+	// Apps that failed are tried again now and then (see retryDelay).
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				srv.RetryFailed(ctx)
+			}
+		}
+	}()
+
 	go func() {
 		slog.Info("listening", "addr", "http://localhost:"+port)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {

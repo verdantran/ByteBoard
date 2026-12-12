@@ -278,6 +278,9 @@ func TestInstallFromGitHub(t *testing.T) {
 	if len(apps) != 1 || apps[0].ID != "github/me/apps/apps/bigclock/big_clock.star" || apps[0].Name != "Big Clock" || apps[0].Source != "github" {
 		t.Fatalf("apps = %+v", apps)
 	}
+	if want := "https://github.com/me/apps/blob/" + testSHA + "/apps/bigclock/big_clock.star"; apps[0].CodeURL != want {
+		t.Fatalf("code URL = %q, want %q", apps[0].CodeURL, want)
+	}
 	sources, _ := st.Sources()
 	if len(sources) != 1 || sources[0].Commit != testSHA || len(sources[0].Apps) != 1 {
 		t.Fatalf("sources = %+v", sources)

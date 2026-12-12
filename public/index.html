@@ -51,7 +51,23 @@
       <div class="stat bad"><b id="stat-failed">–</b><span>failed</span></div>
       <div class="stat"><b id="stat-render">–</b><span id="stat-render-label">last render</span></div>
     </div>
+    <form class="message" id="message" hidden autocomplete="off">
+      <label for="message-text" class="kicker">Send a message</label>
+      <div class="message-row">
+        <input class="input" id="message-text" maxlength="200" placeholder="Dinner’s ready!" required>
+        <button class="btn primary" type="submit" id="message-send"><span class="label">Send</span></button>
+      </div>
+      <div class="swatches" id="swatches" role="radiogroup" aria-label="Message colour"></div>
+    </form>
   </div>
+</section>
+
+<section class="section" id="playlists-section" hidden>
+  <div class="section-head">
+    <h2>Playlist</h2>
+    <span class="faint" style="font-size: 13px" id="playlist-note">Choose which apps the matrix plays</span>
+  </div>
+  <div class="playlist-bar" id="playlist-bar"></div>
 </section>
 
 <section class="section">
@@ -65,7 +81,7 @@
 <section class="section" id="failed-section" hidden>
   <div class="section-head">
     <h2>Failed <span style="color: var(--bad)" id="failed-count"></span></h2>
-    <span class="faint" style="font-size: 13px">Taken out of rotation · cleared on rescan</span>
+    <span class="faint" style="font-size: 13px">Taken out of rotation · retried automatically</span>
   </div>
   <div class="grid wide" id="failed"></div>
 </section>
@@ -77,5 +93,27 @@
 
 </div>
 </div>
+
+<dialog id="pl-editor" aria-labelledby="pl-title" class="wide-dialog">
+  <form id="pl-form" method="dialog" novalidate>
+    <h2 id="pl-title">New playlist</h2>
+    <div class="field">
+      <label for="pl-name">Name</label>
+      <input class="input" id="pl-name" maxlength="60" placeholder="Morning" required autocomplete="off">
+    </div>
+    <fieldset class="field">
+      <legend>Apps <span class="field-id" id="pl-count"></span></legend>
+      <div class="app-picks" id="pl-apps"></div>
+    </fieldset>
+    <span id="pl-error" role="alert" class="error-text" style="font-family: var(--sans); font-size: 13px"></span>
+    <div style="display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap">
+      <button class="btn ghost danger" type="button" id="pl-delete" hidden>Delete playlist</button>
+      <span style="display: flex; gap: 8px; margin-left: auto">
+        <button class="btn ghost" type="button" id="pl-cancel">Cancel</button>
+        <button class="btn primary" type="submit" id="pl-save"><span class="label">Save playlist</span></button>
+      </span>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

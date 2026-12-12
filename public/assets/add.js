@@ -226,6 +226,10 @@ function tileFor(a) {
   const sub = h('span.tile-path', { text: a.dir });
   const desc = h('span.tile-desc');
   const traits = h('span.traits', { hidden: true });
+  // The app's folder on GitHub at the commit listed: what would be installed.
+  const codeURL = 'https://github.com/' + [listing.owner, listing.repo, 'tree', listing.commit, ...a.dir.split('/')].map(encodeURIComponent).join('/');
+  const code = h('a.tile-code', { href: codeURL, target: '_blank', rel: 'noopener noreferrer', title: 'View the code on GitHub', 'aria-label': `View ${a.name} code on GitHub` });
+  code.innerHTML = icons.external;
   const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
   const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
   const shot = a.image ? screenshot(a, m, preview) : null;
@@ -233,7 +237,7 @@ function tileFor(a) {
     select,
     h('div', { style: 'position: relative' }, m, preview),
     h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
-      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, traits, sub)));
+      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, traits, sub), code));
   t = { el, select, preview, shot, desc, traits, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
   select.addEventListener('click', () => toggle(a, t));

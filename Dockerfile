@@ -4,6 +4,7 @@ ARG TARGETOS TARGETARCH
 COPY go.mod ./
 RUN go mod download
 COPY *.go ./
+COPY builtin ./builtin
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/matrix-api .
 
 # pixlet from Tronbyt's maintained fork. The checksums pin the exact release files (they match GitHub's

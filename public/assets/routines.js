@@ -2,6 +2,7 @@ import { api, $, h, toast, busy, replay, loginURL, icons } from './common.js';
 import { DAYS, daysLabel, fmtDayTime } from './schedule.js';
 
 let routines = [];
+let playlists = [];  // from /api/playlists
 let apps = [];       // apps the server knows: rotation and failed
 let status = null;
 let editing = null;  // routine being edited, or null for a new one
@@ -21,14 +22,24 @@ async function init() {
     $('#unavailable').hidden = false;
     $('#new').disabled = true;
   }
-  const [rs, list, failed] = await Promise.all([api('/api/routines'), api('/api/apps'), api('/api/apps/failed')]);
+  const [rs, list, failed, pl] = await Promise.all([api('/api/routines'), api('/api/apps'), api('/api/apps/failed'), api('/api/playlists')]);
   routines = rs;
+  playlists = pl.playlists;
   apps = [...list, ...failed.map((f) => f.module)];
   render();
 }
 
 function appName(id) {
   return apps.find((a) => a.id === id)?.name;
+}
+
+function playlistOf(r) {
+  return r.playlist ? playlists.find((p) => p.id === r.playlist) : null;
+}
+
+// The apps a routine plays: its own, or its playlist's.
+function routineApps(r) {
+  return r.playlist ? playlistOf(r)?.apps ?? [] : r.apps ?? [];
 }
 
 function renderNow() {
@@ -56,7 +67,9 @@ function render() {
     const toggle = h('input', { type: 'checkbox', role: 'switch', 'aria-label': `${r.name} on` });
     toggle.checked = r.enabled;
     toggle.addEventListener('change', () => save({ ...r, enabled: toggle.checked }, r.id, toggle.checked ? `${r.name} is on` : `${r.name} is off`));
-    const missing = r.apps.filter((id) => !appName(id)).length;
+    const ids = routineApps(r);
+    const missing = ids.filter((id) => !appName(id)).length;
+    const pl = playlistOf(r);
     return h('div.card.routine' + (r.enabled ? '' : '.off') + (active.has(r.id) ? '.running' : ''), { style: `animation: rise .35s ${n * 60}ms cubic-bezier(.2, 1.3, .4, 1) both` },
       h('div', { style: 'display: flex; justify-content: space-between; align-items: flex-start; gap: 12px' },
         h('div', { style: 'display: flex; flex-direction: column; gap: 6px; min-width: 0' },
@@ -67,7 +80,9 @@ function render() {
       h('div', { style: 'display: flex; flex-direction: column; gap: 8px' },
         h('div.daydots', { 'aria-label': daysLabel(r.days) }, DAYS.map(([d, n]) => h('span' + (r.days.includes(d) ? '.on' : ''), { text: n[0], title: n }))),
         h('span.muted', { style: 'font-size: 13px', text: daysLabel(r.days) + (r.start > r.end ? ' · runs past midnight' : '') })),
-      h('div.chips', {}, r.apps.filter(appName).map((id) => h('span.chip', { text: appName(id) })),
+      h('div.chips', {},
+        r.playlist ? h('span.chip', { style: 'color: var(--accent)', text: pl ? `Playlist: ${pl.name}` : 'Playlist deleted' }) : null,
+        ids.filter(appName).map((id) => h('span.chip', { text: appName(id) })),
         missing ? h('span.chip', { style: 'color: var(--bad)', text: `${missing} app${missing === 1 ? '' : 's'} removed` }) : null),
       h('span.faint', { style: 'font-size: 13px' },
         [r.hideOutside ? 'Only shown during this routine' : 'Also in the normal rotation', r.brightness != null ? `brightness ${r.brightness}%` : null].filter(Boolean).join(' · ')),
@@ -79,7 +94,7 @@ function render() {
 
 async function save(r, id, message) {
   try {
-    const body = { name: r.name, enabled: r.enabled, days: r.days, start: r.start, end: r.end, apps: r.apps, hideOutside: r.hideOutside, brightness: r.brightness ?? undefined };
+    const body = { name: r.name, enabled: r.enabled, days: r.days, start: r.start, end: r.end, apps: r.apps ?? [], playlist: r.playlist || undefined, hideOutside: r.hideOutside, brightness: r.brightness ?? undefined };
     const saved = id
       ? await api('/api/routines/' + encodeURIComponent(id), { method: 'PUT', json: body })
       : await api('/api/routines', { method: 'POST', json: body });
@@ -141,6 +156,23 @@ function renderApps() {
   $('#app-count').textContent = `${form.apps.size} selected`;
 }
 
+function renderPlaylistPick() {
+  const sel = $('#playlist');
+  sel.replaceChildren(...playlists.map((p) => h('option', { value: p.id, text: `${p.name} (${p.apps.length} app${p.apps.length === 1 ? '' : 's'})` })));
+  if (form.playlist && playlists.some((p) => p.id === form.playlist)) sel.value = form.playlist;
+  const none = !playlists.length;
+  sel.disabled = none;
+  $('#playlist-hint').textContent = none ? 'No playlists yet: make one on the Overview page.' : 'Plays whatever is in the playlist, including later changes to it.';
+}
+
+function setMode(mode) {
+  form.mode = mode;
+  for (const b of document.querySelectorAll('#app-mode button')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  $('#apps').hidden = mode !== 'apps';
+  $('#playlist-field').hidden = mode !== 'playlist';
+  $('#app-count').hidden = mode !== 'apps';
+}
+
 function syncEditor() {
   $('#overnight').hidden = !($('#start').value && $('#end').value && $('#start').value > $('#end').value);
   $('#brightness-field').hidden = !$('#use-brightness').checked;
@@ -153,6 +185,7 @@ function openEditor(r) {
   $('#name').value = r?.name ?? '';
   form.days = new Set(r?.days ?? [1, 2, 3, 4, 5]);
   form.apps = new Set(r?.apps ?? []);
+  form.playlist = r?.playlist ?? '';
   $('#start').value = r?.start ?? '05:00';
   $('#end').value = r?.end ?? '06:00';
   $('#hide').checked = r?.hideOutside ?? true;
@@ -161,6 +194,8 @@ function openEditor(r) {
   $('#error').textContent = '';
   renderDays();
   renderApps();
+  renderPlaylistPick();
+  setMode(r?.playlist ? 'playlist' : 'apps');
   syncEditor();
   dlg.showModal();
   $('#name').focus();
@@ -174,6 +209,7 @@ document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('
   renderDays();
 }));
 $('#cancel').addEventListener('click', () => dlg.close());
+for (const b of document.querySelectorAll('#app-mode button')) b.addEventListener('click', () => { setMode(b.dataset.mode); $('#error').textContent = ''; });
 $('#new').addEventListener('click', () => openEditor(null));
 
 $('#form').addEventListener('submit', async (e) => {
@@ -185,11 +221,12 @@ $('#form').addEventListener('submit', async (e) => {
     days: [...form.days],
     start: $('#start').value,
     end: $('#end').value,
-    apps: [...form.apps],
+    apps: form.mode === 'apps' ? [...form.apps] : [],
+    playlist: form.mode === 'playlist' ? $('#playlist').value : '',
     hideOutside: $('#hide').checked,
     brightness: $('#use-brightness').checked ? Number($('#brightness').value) : null,
   };
-  const problem = !r.name ? 'Give the routine a name.' : !r.days.length ? 'Pick at least one day.' : !r.start || !r.end ? 'Set when it starts and ends.' : !r.apps.length ? 'Pick at least one app.' : '';
+  const problem = !r.name ? 'Give the routine a name.' : !r.days.length ? 'Pick at least one day.' : !r.start || !r.end ? 'Set when it starts and ends.' : form.mode === 'playlist' ? (!r.playlist ? 'Pick a playlist, or make one on the Overview page first.' : '') : !r.apps.length ? 'Pick at least one app.' : '';
   if (problem) {
     err.textContent = problem;
     replay($('#form'), 'shake');

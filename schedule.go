@@ -34,6 +34,9 @@ type Routine struct {
 	Start string   `json:"start"` // "05:00"
 	End   string   `json:"end"`   // "06:00"; before Start means it runs past midnight
 	Apps  []string `json:"apps"`
+	// Playlist, if set, is a playlist's ID whose apps the routine plays in
+	// place of Apps, following any edits to the playlist.
+	Playlist string `json:"playlist,omitempty"`
 	// HideOutside keeps the routine's apps out of the normal rotation, so
 	// they only appear while the routine runs.
 	HideOutside bool `json:"hideOutside"`
@@ -168,8 +171,10 @@ func (r *Routine) validate() error {
 	if _, err := minutes(r.End); err != nil {
 		return fmt.Errorf("End: %w", err)
 	}
-	if len(r.Apps) == 0 {
-		return errors.New("Pick at least one app.")
+	if r.Playlist != "" {
+		r.Apps = nil // the playlist's apps are used
+	} else if len(r.Apps) == 0 {
+		return errors.New("Pick at least one app or a playlist.")
 	}
 	if len(r.Apps) > maxRoutineApps {
 		return fmt.Errorf("A routine can have up to %d apps.", maxRoutineApps)

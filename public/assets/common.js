@@ -41,6 +41,15 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// When a failed app will be tried again, as "Trying again in 12 min".
+export function retryText(f) {
+  if (!f?.nextRetry) return '';
+  const min = Math.ceil((Date.parse(f.nextRetry) - Date.now()) / 60000);
+  const tries = f.attempts > 1 ? ` · failed ${f.attempts} times` : '';
+  if (!(min > 1)) return 'Trying again shortly' + tries;
+  return (min < 90 ? `Trying again in ${min} min` : `Trying again in about ${Math.round(min / 60)} h`) + tries;
+}
+
 export function toast(message, { bad = false, ms = 3600 } = {}) {
   let box = $('.toasts');
   if (!box) {
@@ -95,6 +104,7 @@ export const icons = {
   rescan: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
   skip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg>',
   back: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>',
+  external: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 15 6-6"/><path d="m16 8 1 0 0 1"/><path d="M13 5h6v6"/><path d="M19 13v5a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>',
   check: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
 };
 

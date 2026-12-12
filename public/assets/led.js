@@ -179,6 +179,72 @@ async function decodeFrames(blob) {
 }
 
 // Matrix draws into a canvas laid over a `.matrix` element's unlit dots.
+// --- transitions, as the matrix firmware draws them (src/effects.c in
+// byteboard-hdk). Keep the two in step.
+
+export const TRANSITIONS = ['crossfade', 'push', 'slide', 'dissolve'];
+
+// lrintf: round half to even.
+function lrint(x) {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 ? r - 1 : r;
+}
+
+// A random order for dissolve, made once per page as the firmware makes one
+// per boot.
+const noise = Uint8Array.from({ length: W * H }, () => Math.floor(Math.random() * 256));
+
+// The panel has no transparency: what isn't lit is black.
+function onBlack(rgba) {
+  const out = new Uint8ClampedArray(rgba.length);
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a = rgba[i + 3] / 255;
+    out[i] = rgba[i] * a; out[i + 1] = rgba[i + 1] * a; out[i + 2] = rgba[i + 2] * a; out[i + 3] = 255;
+  }
+  return out;
+}
+
+// Renders progress t (0-1, eased here with smoothstep) from `from` to `to`
+// into out; all three are 64x32 RGBA.
+function transitionFrame(kind, from, to, t, out) {
+  t = Math.min(1, Math.max(0, t));
+  const e = t * t * (3 - 2 * t);
+  const px = (dst, src, i) => { out[dst] = src[i]; out[dst + 1] = src[i + 1]; out[dst + 2] = src[i + 2]; out[dst + 3] = 255; };
+  switch (kind) {
+    case 'push': { // the new image pushes the old one off to the left
+      const offset = lrint(e * W);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const sx = x + offset;
+          px((y * W + x) * 4, sx < W ? from : to, (y * W + (sx < W ? sx : sx - W)) * 4);
+        }
+      }
+      break;
+    }
+    case 'slide': { // the new image slides up from the bottom, over the old one
+      const top = lrint((1 - e) * H);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          px((y * W + x) * 4, y >= top ? to : from, ((y >= top ? y - top : y) * W + x) * 4);
+        }
+      }
+      break;
+    }
+    case 'dissolve': { // pixels switch over in a random order
+      const threshold = lrint(e * 256);
+      for (let i = 0; i < W * H; i++) px(i * 4, noise[i] < threshold ? to : from, i * 4);
+      break;
+    }
+    default: { // crossfade, in the firmware's fixed-point steps
+      const a = lrint(e * 256);
+      for (let i = 0; i < W * H * 4; i += 4) {
+        for (let c = 0; c < 3; c++) out[i + c] = from[i + c] + (((to[i + c] - from[i + c]) * a) >> 8);
+        out[i + 3] = 255;
+      }
+    }
+  }
+}
+
 export class Matrix {
   constructor(el, { fps = 20 } = {}) {
     this.el = el;
@@ -216,6 +282,42 @@ export class Matrix {
   async setImage(blob, { animate = true } = {}) {
     this.frames = await decodeFrames(blob);
     this.start(animate);
+  }
+
+  // Switch to a WebP the way the matrix firmware does (effects.c): from the
+  // frame on show now to the new image's first frame, frozen, over ms, then
+  // the new image plays from the start. kind is a transition style from the
+  // server's settings, "random" or "none".
+  async transitionTo(blob, kind, ms) {
+    const to = await decodeFrames(blob);
+    if (kind === 'random') kind = TRANSITIONS[Math.floor(Math.random() * TRANSITIONS.length)];
+    if (!TRANSITIONS.includes(kind) || !(ms > 0) || reduceMotion.matches) {
+      this.frames = to;
+      this.start(false);
+      return;
+    }
+    const from = onBlack(this.frames[this.frame].data);
+    const toData = onBlack(to[0].data);
+    const mix = new Uint8ClampedArray(W * H * 4);
+    const t0 = performance.now();
+    this.transitioning = true;
+    await new Promise((done) => {
+      const step = (now) => {
+        const t = (now - t0) / ms;
+        if (t >= 1 || !this.transitioning) return done();
+        transitionFrame(kind, from, toData, t, mix);
+        this.frames = [{ data: mix, ms: 1000 }];
+        this.frame = 0;
+        this.boot = 1;
+        this.draw();
+        // The firmware draws a transition frame every 20 ms.
+        setTimeout(() => requestAnimationFrame(step), 20);
+      };
+      requestAnimationFrame(step);
+    });
+    this.transitioning = false;
+    this.frames = to;
+    this.start(false);
   }
 
   start(animate) {

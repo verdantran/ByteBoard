@@ -15,7 +15,7 @@ const brightnessHeader = "X-Brightness"
 
 func (s *Server) setBrightnessHeader(w http.ResponseWriter) {
 	s.mu.Lock()
-	p := planAt(s.now(), s.routines, s.settings)
+	p := planAt(s.now(), s.routinesLocked(), s.settings)
 	s.mu.Unlock()
 	w.Header().Set(brightnessHeader, strconv.Itoa(p.Brightness))
 }
@@ -40,13 +40,21 @@ type scheduleView struct {
 	Next       *upcomingRoutine `json:"next,omitempty"`
 	Now        time.Time        `json:"now"`
 	TimeZone   string           `json:"timeZone"`
+	// Display is the playback settings devices use, so the dashboard's
+	// simulated matrix can transition the same way.
+	Display Display `json:"display"`
+	// Playlist is the chosen playlist's name; empty for all apps.
+	Playlist string `json:"playlist,omitempty"`
 }
 
 // scheduleLocked describes the schedule right now. Caller holds s.mu.
 func (s *Server) scheduleLocked() scheduleView {
 	now := s.now()
-	p := planAt(now, s.routines, s.settings)
-	v := scheduleView{Brightness: p.Brightness, Source: p.Source, Quiet: p.Quiet, Active: []activeRoutine{}, Now: now, TimeZone: now.Location().String()}
+	p := planAt(now, s.routinesLocked(), s.settings)
+	v := scheduleView{Brightness: p.Brightness, Source: p.Source, Quiet: p.Quiet, Active: []activeRoutine{}, Now: now, TimeZone: now.Location().String(), Display: s.settings.Display}
+	if p := s.activePlaylistLocked(); p != nil {
+		v.Playlist = p.Name
+	}
 	for _, r := range p.Active {
 		v.Active = append(v.Active, activeRoutine{r.ID, r.Name, r.End})
 	}
@@ -79,6 +87,15 @@ func (s *Server) readRoutine(w http.ResponseWriter, r *http.Request) (Routine, b
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return rt, false
 	}
+	if rt.Playlist != "" {
+		s.mu.Lock()
+		ok := slices.ContainsFunc(s.playlists.Playlists, func(p Playlist) bool { return p.ID == rt.Playlist })
+		s.mu.Unlock()
+		if !ok {
+			http.Error(w, "That playlist doesn't exist.", http.StatusBadRequest)
+			return rt, false
+		}
+	}
 	return rt, true
 }
 
@@ -91,20 +108,22 @@ func (s *Server) saveRoutines(w http.ResponseWriter, change func([]Routine) ([]R
 		return false
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	next, status := change(slices.Clone(s.routines))
 	if status != 0 {
+		s.mu.Unlock()
 		msg := map[int]string{http.StatusNotFound: "No such routine.", http.StatusConflict: "You can have up to 50 routines."}[status]
 		http.Error(w, msg, status)
 		return false
 	}
 	if err := s.store.SaveRoutines(next); err != nil {
+		s.mu.Unlock()
 		slog.Error("saving routines", "err", err)
 		http.Error(w, "Could not save routines.", http.StatusInternalServerError)
 		return false
 	}
 	s.routines = next
-	go s.publish() // brightness may change; s.mu is held here
+	s.mu.Unlock()
+	s.publish() // brightness may change
 	return true
 }
 
