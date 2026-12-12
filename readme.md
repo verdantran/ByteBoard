@@ -68,6 +68,7 @@ Apps are named by `?id=`.
 | PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
 | GET | `/api/settings` | | Brightness and quiet hours |
 | PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}}` |
+| GET | `/api/sources/catalog?repo=&commit=` | ✓ | Every app in a repository at a commit: its manifest text and a category guessed from it. Built once per commit (~15 s for ~900 apps) and kept in `data/catalogs/` |
 | DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (its installed apps stay) |
 | POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie: 30 days with `remember`, otherwise until the browser closes (at most 12 hours) |
 | POST | `/api/logout` | | Ends the session |

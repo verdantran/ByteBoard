@@ -5,6 +5,8 @@ const PAGE = 24;
 const queue = limiter(2); // previews fetch from GitHub and render, so go gently
 const describe = limiter(6); // manifests are small text files
 let listing = null;       // the last browse result
+let catalog = null;       // categories and descriptions for every app in it
+let category = 'all';
 let shown = PAGE;
 const selected = new Set();
 const tiles = new Map();  // dir -> { el, matrix, box, state }
@@ -107,8 +109,11 @@ $('#browse').addEventListener('submit', async (e) => {
     listing = await api('/api/sources/browse', { method: 'POST', json: { repo: $('#repo').value, ref: $('#ref').value || 'main' } });
     selected.clear();
     shown = PAGE;
+    catalog = null;
+    category = 'all';
     $('#results').hidden = false;
     renderApps();
+    loadCatalog(listing);
     loadSources().catch(() => {});
   } catch (err) {
     toast(err.message, { bad: true, ms: 6000 });
@@ -120,9 +125,75 @@ $('#browse').addEventListener('submit', async (e) => {
 $('#search').addEventListener('input', () => { shown = PAGE; renderApps(); });
 $('#more').addEventListener('click', () => { shown += PAGE; renderApps(); });
 
+// --- categories
+
+// The catalog has every app's manifest text and a guessed category, so the
+// whole repository can be filtered and searched, not just the tiles on show.
+async function loadCatalog(forListing) {
+  renderCats();
+  const q = new URLSearchParams({ repo: forListing.owner + '/' + forListing.repo, commit: forListing.commit });
+  let c;
+  try {
+    c = await api('/api/sources/catalog?' + q);
+  } catch {
+    if (listing === forListing) $('#cats').replaceChildren(); // search still works
+    return;
+  }
+  if (listing !== forListing) return; // another repository was fetched meanwhile
+  catalog = c;
+  for (const a of listing.apps) {
+    const e = c.apps[a.dir];
+    if (!e) continue;
+    a.category = e.category;
+    if (!a.manifest) {
+      a.manifest = e;
+      const t = tiles.get(a.dir);
+      if (t) showManifest(a, t);
+    }
+  }
+  renderCats(true);
+  renderApps();
+}
+
+function renderCats(arrive = false) {
+  const bar = $('#cats');
+  if (!catalog) {
+    bar.replaceChildren(h('span.cats-loading', { text: 'Sorting apps into categories…' }));
+    return;
+  }
+  const counts = new Map();
+  for (const a of listing.apps) counts.set(a.category, (counts.get(a.category) || 0) + 1);
+  const cats = catalog.categories.filter((c) => counts.get(c.id))
+    .sort((x, y) => (x.id === 'other') - (y.id === 'other') || counts.get(y.id) - counts.get(x.id));
+  const chip = (id, label, n, i) => {
+    const b = h(arrive ? 'button.cat.arrive' : 'button.cat', { type: 'button', 'aria-pressed': String(category === id), style: arrive ? `animation-delay: ${Math.min(i, 14) * 25}ms` : null },
+      label, h('span.cat-n', { text: String(n) }));
+    b.addEventListener('click', () => {
+      category = category === id && id !== 'all' ? 'all' : id;
+      shown = PAGE;
+      renderCats();
+      renderApps();
+    });
+    return b;
+  };
+  bar.replaceChildren(
+    chip('all', 'All', listing.apps.length, 0),
+    ...cats.map((c, i) => chip(c.id, c.label, counts.get(c.id), i + 1)),
+    h('span.cats-note', { text: 'Guessed from app descriptions', title: 'Apps don’t say what category they are, so ByteBoard guesses from the words in each app’s name and description.' }));
+}
+
+function categoryLabel(id) {
+  return catalog?.categories.find((c) => c.id === id)?.label || id;
+}
+
 function matches() {
   const q = $('#search').value.trim().toLowerCase();
-  return listing.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.dir.toLowerCase().includes(q));
+  return listing.apps.filter((a) => {
+    if (category !== 'all' && a.category !== category) return false;
+    if (!q) return true;
+    const m = a.manifest || {};
+    return [a.name, a.dir, m.name, m.summary, m.desc, m.author].some((x) => x && x.toLowerCase().includes(q));
+  });
 }
 
 function renderApps() {
@@ -134,7 +205,8 @@ function renderApps() {
     listing.truncated ? ' (GitHub truncated the listing)' : '');
   const grid = $('#apps');
   grid.replaceChildren(...list.slice(0, shown).map((a) => tileFor(a).el));
-  if (!list.length) grid.append(h('div.empty', { style: 'grid-column: 1 / -1', text: q ? `No apps match “${q}”.` : 'No apps found in this repository.' }));
+  const inCat = category !== 'all' ? ` in ${categoryLabel(category)}` : '';
+  if (!list.length) grid.append(h('div.empty', { style: 'grid-column: 1 / -1', text: q ? `No apps${inCat} match “${q}”.` : inCat ? `No apps${inCat}.` : 'No apps found in this repository.' }));
   $('#more').hidden = list.length <= shown;
   setLabel($('#more'), `Show more (${list.length - shown} left)`);
   renderSelection();
