@@ -157,7 +157,6 @@ function renderStats() {
     $('#stat-render').textContent = (status.renderTimeoutMs / 1000) + 's';
     $('#stat-render-label').textContent = 'render limit';
   }
-  $('#render-limit').textContent = 'Render limit ' + status.renderTimeoutMs / 1000 + 's';
 }
 
 // Where an app came from, in words: "Local", "owner/repo" or "Uploaded".

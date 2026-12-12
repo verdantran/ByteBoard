@@ -463,7 +463,7 @@ dialog ul b { color: var(--haze); font-weight: 600; }
 .pick-tile[aria-pressed="true"] .pick-box { border-color: var(--haze); background: var(--haze); box-shadow: inset 0 0 0 2.5px var(--ink-raised); }
 
 /* The wordmark in lights, at the foot of the overview (drawn by shell.js). */
-.mark { margin-top: clamp(1rem, 4vh, 3rem); padding: 0 var(--gutter); }
+.mark { margin-top: clamp(1rem, 4vh, 3rem); padding: 0 var(--gutter) 2rem; }
 .mark canvas { display: block; width: 100%; }
 footer { display: flex; flex-wrap: wrap; gap: .5rem 2rem; justify-content: space-between; padding: 1.5rem var(--gutter) 2rem; font-size: .8125rem; color: var(--faint); border-top: 1px solid var(--line); }
 .mark + footer { border-top: 0; }
@@ -519,7 +519,7 @@ html.leaving .page, html.leaving .mark, html.leaving footer { opacity: 0; transf
 
   /* The capsule becomes a dock within thumb's reach. */
   .page { padding-bottom: 7rem; }
-  footer { padding-bottom: 6rem; }
+  footer, .mark { padding-bottom: 6rem; }
   .top nav { position: fixed; z-index: 5; background: rgba(10, 10, 14, .82); left: 50%; bottom: max(.75rem, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 1.5rem); overflow-x: auto; font-size: .875rem; scrollbar-width: none; }
   .top nav a, .top nav button { padding: 0 .8rem; height: 2.5rem; }
   .toasts { right: .75rem; bottom: 5rem; max-width: calc(100vw - 1.5rem); }
