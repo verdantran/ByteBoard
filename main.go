@@ -80,9 +80,10 @@ func env(key, fallback string) string {
 
 const publicDir = "public"
 
-// dashboardCSP keeps the dashboard to its own scripts; fonts come from Google Fonts.
+// dashboardCSP keeps the dashboard to its own scripts. Fonts come from Google
+// Fonts, and Add apps shows screenshots straight from GitHub.
 const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-	"font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	"font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
 func dashboardHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

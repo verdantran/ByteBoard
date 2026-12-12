@@ -142,6 +142,9 @@ type RepoApp struct {
 	Dir   string   `json:"dir"`
 	Name  string   `json:"name"`
 	Files []string `json:"-"`
+	// Image is a screenshot the repository ships for the app (a path in the
+	// repository), if one can be picked out. Showing it runs no app code.
+	Image string `json:"image,omitempty"`
 }
 
 // ListApps lists every directory with .star files at a commit. Only the
@@ -166,6 +169,7 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 	}
 
 	files := map[string][]string{}
+	images := map[string][]string{}
 	hasStar := map[string]bool{}
 	for _, e := range tree.Tree {
 		// Plain files only (mode 100644/100755): no symlinks or submodules.
@@ -175,6 +179,10 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 		dir, file := path.Split(e.Path)
 		dir = strings.TrimSuffix(dir, "/")
 		if !validAppDir(dir) || !segmentRe.MatchString(file) {
+			continue
+		}
+		if isPreviewImage(file) && e.Size <= maxPreviewImageBytes {
+			images[dir] = append(images[dir], file)
 			continue
 		}
 		if !wantedAppFile(file) {
@@ -191,7 +199,7 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 		if len(files[dir]) > maxAppFiles {
 			continue
 		}
-		apps = append(apps, RepoApp{Dir: dir, Name: titleCase(path.Base(dir)), Files: files[dir]})
+		apps = append(apps, RepoApp{Dir: dir, Name: titleCase(path.Base(dir)), Files: files[dir], Image: pickImage(dir, files[dir], images[dir])})
 	}
 	sort.Slice(apps, func(i, j int) bool { return apps[i].Dir < apps[j].Dir })
 	return apps, tree.Truncated, nil
@@ -201,6 +209,62 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 // manifest that names it. Anything else stays on GitHub.
 func wantedAppFile(name string) bool {
 	return path.Ext(name) == ".star" || name == "manifest.yaml"
+}
+
+// maxPreviewImageBytes caps screenshots the dashboard will load from GitHub.
+const maxPreviewImageBytes = 4 << 20
+
+func isPreviewImage(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".gif", ".webp", ".png", ".jpg", ".jpeg":
+		return true
+	}
+	return false
+}
+
+// pickImage chooses the image that most likely shows the app: one named
+// screenshot, then one named after the app or its .star file, then the only
+// image there is. Apps with several unrelated images get none.
+func pickImage(dir string, files, imgs []string) string {
+	if len(imgs) == 0 {
+		return ""
+	}
+	sort.Strings(imgs)
+	norm := func(s string) string {
+		s = strings.ToLower(strings.TrimSuffix(s, path.Ext(s)))
+		return strings.NewReplacer("_", "", "-", "", " ", "").Replace(s)
+	}
+	names := map[string]bool{norm(path.Base(dir)): true}
+	for _, f := range files {
+		if path.Ext(f) == ".star" {
+			names[norm(f)] = true
+		}
+	}
+	pick := func(match func(string) bool) string {
+		for _, img := range imgs {
+			if match(norm(img)) {
+				return dir + "/" + img
+			}
+		}
+		return ""
+	}
+	if p := pick(func(n string) bool { return strings.HasPrefix(n, "screenshot") }); p != "" {
+		return p
+	}
+	if p := pick(func(n string) bool { return names[n] }); p != "" {
+		return p
+	}
+	if len(imgs) == 1 {
+		return dir + "/" + imgs[0]
+	}
+	return pick(func(n string) bool {
+		for name := range names {
+			if strings.HasPrefix(n, name) {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // Fetch downloads one file of a commit.

@@ -215,6 +215,7 @@ func TestInstallFromGitHub(t *testing.T) {
 		"apps/bigclock/big_clock.star": "x",
 		"apps/bigclock/manifest.yaml":  "name: Big Clock\nfileName: big_clock.star\n",
 		"apps/bigclock/README.md":      "not copied",
+		"apps/bigclock/big_clock.gif":  "GIF89a",
 		"apps/broken/broken.star":      "x",
 		"docs/readme.md":               "no app here",
 	})
@@ -231,10 +232,11 @@ func TestInstallFromGitHub(t *testing.T) {
 	b := decode[struct {
 		Commit string `json:"commit"`
 		Apps   []struct {
-			Dir string `json:"dir"`
+			Dir   string `json:"dir"`
+			Image string `json:"image"`
 		} `json:"apps"`
 	}](t, rec)
-	if b.Commit != testSHA || len(b.Apps) != 2 || b.Apps[0].Dir != "apps/bigclock" || b.Apps[1].Dir != "apps/broken" {
+	if b.Commit != testSHA || len(b.Apps) != 2 || b.Apps[0].Dir != "apps/bigclock" || b.Apps[1].Dir != "apps/broken" || b.Apps[0].Image != "apps/bigclock/big_clock.gif" {
 		t.Fatalf("browse = %+v", b)
 	}
 
@@ -245,8 +247,10 @@ func TestInstallFromGitHub(t *testing.T) {
 	if len(res.Results) != 3 || !res.Results[0].OK || res.Results[1].OK || res.Results[2].OK {
 		t.Fatalf("install results = %+v", res.Results)
 	}
-	if _, err := os.Stat(filepath.Join(dataDir, githubDir, "me", "apps", "apps", "bigclock", "README.md")); !os.IsNotExist(err) {
-		t.Fatal("README.md was copied; only .star and manifest.yaml should be")
+	for _, f := range []string{"README.md", "big_clock.gif"} {
+		if _, err := os.Stat(filepath.Join(dataDir, githubDir, "me", "apps", "apps", "bigclock", f)); !os.IsNotExist(err) {
+			t.Fatalf("%s was copied; only .star and manifest.yaml should be", f)
+		}
 	}
 
 	apps := decode[[]appView](t, do(h, "GET", "/api/apps", "", nil))
@@ -305,5 +309,26 @@ func TestManifestName(t *testing.T) {
 	}
 	if mods[0].Name != "Fuzzy Clock" || mods[1].Name != "Big Clock" {
 		t.Fatalf("names = %q, %q", mods[0].Name, mods[1].Name)
+	}
+}
+
+func TestPickImage(t *testing.T) {
+	cases := []struct {
+		dir   string
+		files []string
+		imgs  []string
+		want  string
+	}{
+		{"apps/airquality", []string{"air_quality.star"}, []string{"air_quality.gif", "logo.png"}, "apps/airquality/air_quality.gif"},
+		{"apps/x", []string{"x.star"}, []string{"a.png", "screenshot.png"}, "apps/x/screenshot.png"},
+		{"apps/compactstocks", []string{"stocks.star"}, []string{"demo.jpg"}, "apps/compactstocks/demo.jpg"},
+		{"apps/aflscores", []string{"afl.star"}, []string{"last_round.gif", "next_round.gif"}, ""},
+		{"apps/countupclock", []string{"c.star"}, []string{"countupclock-2.png", "countupclock-1.png"}, "apps/countupclock/countupclock-1.png"},
+		{"apps/none", []string{"none.star"}, nil, ""},
+	}
+	for _, c := range cases {
+		if got := pickImage(c.dir, c.files, c.imgs); got != c.want {
+			t.Errorf("pickImage(%s, %v) = %q, want %q", c.dir, c.imgs, got, c.want)
+		}
 	}
 }

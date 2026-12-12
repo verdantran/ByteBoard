@@ -29,6 +29,8 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - **Previews run code:** a preview executes the app on the server, so on Add apps, previews of apps that aren't installed
   stay click-to-run. Running them automatically needs the per-browser opt-in, which shows the risks first. Don't
   make that the default.
+- **Repo screenshots are images only:** the browser loads them straight from `raw.githubusercontent.com`, pinned
+  to the listed commit (allowed in the CSP's `img-src`). They're never copied into the data folder or run.
 - **Installed apps** keep their own repository's licence. They live in the user's data volume and aren't committed here.
 - **The repo may go public:** don't commit personal emails, internal hostnames or secrets, and keep `star_modules/` and
   `data/` out of git.

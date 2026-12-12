@@ -120,12 +120,13 @@ function tileFor(a) {
   const sub = h('span.tile-path', { text: a.dir });
   const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
   const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
+  const shot = a.image ? screenshot(a, m, preview) : null;
   const el = h('div.tile.repo-tile', {},
     select,
     h('div', { style: 'position: relative' }, m, preview),
     h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
       h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), sub)));
-  t = { el, select, preview, matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
+  t = { el, select, preview, shot, matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
   select.addEventListener('click', () => toggle(a, t));
   preview.addEventListener('click', () => loadPreview(a, t));
@@ -134,10 +135,28 @@ function tileFor(a) {
   return t;
 }
 
+// A screenshot the repository ships with the app: just an image, so showing it
+// runs none of the app's code. It's pinned to the same commit as the listing.
+function screenshot(a, m, preview) {
+  const parts = [listing.owner, listing.repo, listing.commit, ...a.image.split('/')].map(encodeURIComponent);
+  const img = h('img.tile-shot', { src: 'https://raw.githubusercontent.com/' + parts.join('/'), alt: `Screenshot of ${a.name}`, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  const badge = h('span.shot-badge', { text: 'Screenshot' });
+  img.addEventListener('load', () => {
+    if (img.naturalWidth <= 128) img.style.imageRendering = 'pixelated';
+  });
+  img.addEventListener('error', () => { img.remove(); badge.remove(); preview.classList.remove('corner'); });
+  preview.classList.add('corner');
+  setLabel(preview, 'Live preview');
+  m.append(img, badge);
+  return { img, badge };
+}
+
 async function loadPreview(a, t) {
   if (t.loaded) return;
   t.loaded = true;
   t.preview.hidden = true;
+  t.shot?.img.remove();
+  t.shot?.badge.remove();
   if (t.state === 'idle' || t.state === 'installed') {
     t.matrix.setPixels(scenes.loading());
   }
