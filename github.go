@@ -62,14 +62,14 @@ func ParseRepo(s string) (owner, repo string, err error) {
 	if strings.Contains(s, "://") {
 		u, err := url.Parse(s)
 		if err != nil || u.Scheme != "https" || (u.Host != "github.com" && u.Host != "www.github.com") || u.User != nil {
-			return "", "", errors.New("only https://github.com repositories are supported")
+			return "", "", errors.New("Only https://github.com repositories are supported.")
 		}
 		s = u.Path
 	}
 	s = strings.TrimSuffix(strings.Trim(s, "/"), ".git")
 	parts := strings.Split(s, "/")
 	if len(parts) != 2 || !ownerRe.MatchString(parts[0]) || !repoRe.MatchString(parts[1]) || parts[1] == "." || parts[1] == ".." {
-		return "", "", errors.New("expected a repository like https://github.com/owner/repo")
+		return "", "", errors.New("Enter a GitHub repository like https://github.com/owner/repo.")
 	}
 	return parts[0], parts[1], nil
 }
@@ -110,11 +110,11 @@ func (g *GitHub) get(ctx context.Context, u, accept string, limit int64) ([]byte
 	defer resp.Body.Close()
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
-		return nil, errors.New("not found on GitHub (is the repository public and the branch right?)")
+		return nil, errors.New("Repository or branch not found on GitHub. Check that it's public and the branch name is right.")
 	case resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests:
-		return nil, errors.New("GitHub rate limit reached; try again later or set GITHUB_TOKEN")
+		return nil, errors.New("GitHub rate limit reached. Try again later or set GITHUB_TOKEN on the server.")
 	case resp.StatusCode != http.StatusOK:
-		return nil, fmt.Errorf("GitHub answered %s", resp.Status)
+		return nil, fmt.Errorf("GitHub returned %s", resp.Status)
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
@@ -130,7 +130,7 @@ func (g *GitHub) get(ctx context.Context, u, accept string, limit int64) ([]byte
 // installed is pinned to an exact commit.
 func (g *GitHub) Resolve(ctx context.Context, owner, repo, ref string) (string, error) {
 	if !validRef(ref) {
-		return "", errors.New("invalid branch or tag")
+		return "", errors.New("Invalid branch or tag name.")
 	}
 	u := fmt.Sprintf("%s/repos/%s/%s/commits/%s", g.API, owner, repo, url.PathEscape(ref))
 	body, err := g.get(ctx, u, "application/vnd.github.sha", 1<<10)
@@ -139,7 +139,7 @@ func (g *GitHub) Resolve(ctx context.Context, owner, repo, ref string) (string, 
 	}
 	sha := strings.TrimSpace(string(body))
 	if !shaRe.MatchString(sha) {
-		return "", errors.New("unexpected answer from GitHub resolving the branch")
+		return "", errors.New("Unexpected response from GitHub while looking up that branch.")
 	}
 	return sha, nil
 }

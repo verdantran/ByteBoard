@@ -80,7 +80,7 @@ func (s *Server) readRoutine(w http.ResponseWriter, r *http.Request) (Routine, b
 	var rt Routine
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&rt); err != nil {
-		http.Error(w, "Expected a routine as JSON.", http.StatusBadRequest)
+		http.Error(w, "Invalid JSON body.", http.StatusBadRequest)
 		return rt, false
 	}
 	if err := rt.validate(); err != nil {
@@ -92,7 +92,7 @@ func (s *Server) readRoutine(w http.ResponseWriter, r *http.Request) (Routine, b
 		ok := slices.ContainsFunc(s.playlists.Playlists, func(p Playlist) bool { return p.ID == rt.Playlist })
 		s.mu.Unlock()
 		if !ok {
-			http.Error(w, "That playlist doesn't exist.", http.StatusBadRequest)
+			http.Error(w, "Playlist not found.", http.StatusBadRequest)
 			return rt, false
 		}
 	}
@@ -104,21 +104,21 @@ func (s *Server) readRoutine(w http.ResponseWriter, r *http.Request) (Routine, b
 // nextEligibleLocked copes with.
 func (s *Server) saveRoutines(w http.ResponseWriter, change func([]Routine) ([]Routine, int)) bool {
 	if s.store == nil {
-		http.Error(w, "Routines need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		http.Error(w, "Schedules require a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return false
 	}
 	s.mu.Lock()
 	next, status := change(slices.Clone(s.routines))
 	if status != 0 {
 		s.mu.Unlock()
-		msg := map[int]string{http.StatusNotFound: "No such routine.", http.StatusConflict: "You can have up to 50 routines."}[status]
+		msg := map[int]string{http.StatusNotFound: "Schedule not found.", http.StatusConflict: "You can have up to 50 schedules."}[status]
 		http.Error(w, msg, status)
 		return false
 	}
 	if err := s.store.SaveRoutines(next); err != nil {
 		s.mu.Unlock()
 		slog.Error("saving routines", "err", err)
-		http.Error(w, "Could not save routines.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save schedules.", http.StatusInternalServerError)
 		return false
 	}
 	s.routines = next
@@ -186,7 +186,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
-		http.Error(w, "Settings need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		http.Error(w, "Saving settings requires a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return
 	}
 	// Decode over the current settings, so a client that doesn't send a
@@ -196,7 +196,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
-		http.Error(w, "Expected settings as JSON.", http.StatusBadRequest)
+		http.Error(w, "Invalid JSON body.", http.StatusBadRequest)
 		return
 	}
 	if err := st.validate(); err != nil {
@@ -207,7 +207,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SaveSettings(st); err != nil {
 		s.mu.Unlock()
 		slog.Error("saving settings", "err", err)
-		http.Error(w, "Could not save settings.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save settings.", http.StatusInternalServerError)
 		return
 	}
 	s.settings = st

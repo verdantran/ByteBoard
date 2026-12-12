@@ -26,7 +26,7 @@ const (
 	maxRepoPreviews  = 300
 )
 
-var errInstallUnavailable = errors.New("installing apps needs a writable DATA_DIR")
+var errInstallUnavailable = errors.New("Adding apps requires a writable data folder (DATA_DIR).")
 
 func (s *Server) requireStore(w http.ResponseWriter) bool {
 	if s.store == nil || s.github == nil {
@@ -143,7 +143,7 @@ func (s *Server) listApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 // cleanup function; the caller moves the staged directory into place.
 func (s *Server) fetchApp(ctx context.Context, owner, repo, sha, dir string) (staged string, preview []byte, cleanup func(), err error) {
 	if !validAppDir(dir) {
-		return "", nil, nil, errors.New("invalid app directory")
+		return "", nil, nil, errors.New("Invalid app folder.")
 	}
 	apps, _, err := s.listApps(ctx, owner, repo, sha)
 	if err != nil {
@@ -151,7 +151,7 @@ func (s *Server) fetchApp(ctx context.Context, owner, repo, sha, dir string) (st
 	}
 	i := slices.IndexFunc(apps, func(a RepoApp) bool { return a.Dir == dir })
 	if i < 0 {
-		return "", nil, nil, fmt.Errorf("%s has no app at %s", owner+"/"+repo, dir)
+		return "", nil, nil, fmt.Errorf("no app found at %s in %s", dir, owner+"/"+repo)
 	}
 	return s.stageFiles(ctx, apps[i], func(file string) ([]byte, error) {
 		return s.github.Fetch(ctx, owner, repo, sha, dir+"/"+file)
@@ -195,7 +195,7 @@ func (s *Server) stageFiles(ctx context.Context, app RepoApp, get func(file stri
 		img, err := s.testRender(ctx, s.store.Abs(filepath.Join(staged, f)))
 		if err != nil {
 			cleanup()
-			return "", nil, nil, fmt.Errorf("%s did not render: %w", f, err)
+			return "", nil, nil, fmt.Errorf("%s failed to render: %w", f, err)
 		}
 		if first == nil {
 			first = img
@@ -227,14 +227,14 @@ func (s *Server) stageAssets(app RepoApp, staged string, stars []string, get fun
 		}
 	}
 	if len(want) > maxAppAssets {
-		return fmt.Errorf("the app loads %d files; at most %d are allowed", len(want), maxAppAssets)
+		return fmt.Errorf("this app loads %d files (limit is %d)", len(want), maxAppAssets)
 	}
 	var total int64
 	for p := range want {
 		total += app.Assets[p]
 	}
 	if total > maxAppAssetBytes {
-		return fmt.Errorf("the app's files total %d MB; at most %d MB are allowed", total>>20, maxAppAssetBytes>>20)
+		return fmt.Errorf("this app's files total %d MB (limit is %d MB)", total>>20, maxAppAssetBytes>>20)
 	}
 	for _, p := range slices.Sorted(maps.Keys(want)) {
 		data, err := get(p)
@@ -281,7 +281,7 @@ func (s *Server) handleRepoManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, dir := q.Get("commit"), q.Get("dir")
 	if !shaRe.MatchString(sha) || !validAppDir(dir) {
-		http.Error(w, "Invalid commit or app directory.", http.StatusBadRequest)
+		http.Error(w, "Invalid commit or app folder.", http.StatusBadRequest)
 		return
 	}
 	key := owner + "/" + repo + "@" + sha + ":" + dir
@@ -339,7 +339,7 @@ func (s *Server) handleRepoPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, dir := q.Get("commit"), q.Get("dir")
 	if !shaRe.MatchString(sha) || !validAppDir(dir) {
-		http.Error(w, "Invalid commit or app directory.", http.StatusBadRequest)
+		http.Error(w, "Invalid commit or app folder.", http.StatusBadRequest)
 		return
 	}
 	key := owner + "/" + repo + "@" + sha + ":" + dir
@@ -395,7 +395,7 @@ func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !shaRe.MatchString(req.Commit) || !validRef(req.Ref) || len(req.Apps) == 0 || len(req.Apps) > maxInstallPerReq {
-		http.Error(w, fmt.Sprintf("Expected a commit, a branch and 1 to %d apps.", maxInstallPerReq), http.StatusBadRequest)
+		http.Error(w, fmt.Sprintf("Provide a commit, a branch, and between 1 and %d apps.", maxInstallPerReq), http.StatusBadRequest)
 		return
 	}
 
@@ -512,7 +512,7 @@ func (s *Server) handleForgetRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.ForgetRepo(owner, repo); err != nil {
 		slog.Error("forgetting repository", "err", err)
-		http.Error(w, "Could not update saved repositories.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't update saved repositories.", http.StatusInternalServerError)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -587,12 +587,12 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2*maxUploadBytes+16<<10)
 	if err := r.ParseMultipartForm(2*maxUploadBytes + 16<<10); err != nil {
-		http.Error(w, "Upload a .star file of at most 256 KB.", http.StatusRequestEntityTooLarge)
+		http.Error(w, "File is too large (max 256 KB per file).", http.StatusRequestEntityTooLarge)
 		return
 	}
 	star, starName, err := readUpload(r.MultipartForm, "star")
 	if err != nil || star == nil || path.Ext(strings.ToLower(starName)) != ".star" {
-		http.Error(w, "Choose a .star file.", http.StatusBadRequest)
+		http.Error(w, "Please upload a .star file.", http.StatusBadRequest)
 		return
 	}
 	config, _, err := readUpload(r.MultipartForm, "config")
@@ -634,7 +634,7 @@ func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {
 	cleanup()
 	if err != nil {
 		slog.Error("saving upload", "err", err)
-		http.Error(w, "Could not save the upload.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save the uploaded app.", http.StatusInternalServerError)
 		return
 	}
 	slog.Info("uploaded app", "folder", folder)
@@ -658,7 +658,7 @@ func readUpload(form *multipart.Form, field string) ([]byte, string, error) {
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxUploadBytes+1))
 	if err != nil || len(data) > maxUploadBytes {
-		return nil, "", fmt.Errorf("could not read %s", fh.Filename)
+		return nil, "", fmt.Errorf("couldn't read %s", fh.Filename)
 	}
 	return data, fh.Filename, nil
 }
@@ -677,7 +677,7 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !m.Removable {
-		http.Error(w, "Only apps added from the dashboard can be removed here.", http.StatusForbidden)
+		http.Error(w, "Local apps in star_modules can't be removed from the dashboard.", http.StatusForbidden)
 		return
 	}
 	rel, err := s.store.Rel(filepath.Dir(m.StarFilePath))
@@ -689,7 +689,7 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 	defer s.installMu.Unlock()
 	if err := s.store.RemoveAll(rel); err != nil {
 		slog.Error("removing app", "module", m.ID, "err", err)
-		http.Error(w, "Could not remove the app.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't remove the app.", http.StatusInternalServerError)
 		return
 	}
 	s.store.SetOverride(m.ID, nil)

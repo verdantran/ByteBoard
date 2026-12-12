@@ -1,3 +1,11 @@
+# The dashboard is a Svelte app; Vite builds it to static files in /public.
+FROM --platform=$BUILDPLATFORM node:24-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci
+COPY web ./
+RUN npm run build
+
 FROM --platform=$BUILDPLATFORM golang:1.27 AS build
 WORKDIR /src
 ARG TARGETOS TARGETARCH
@@ -38,7 +46,12 @@ COPY third_party/licenses/libwebp /usr/share/doc/libwebp
 COPY third_party/licenses/go-libwebp /usr/share/doc/go-libwebp
 COPY --from=build /out/matrix-api /usr/local/bin/matrix-api
 COPY --from=build --chown=65532:65532 /out/data /data
-COPY public ./public
+COPY --from=web /public ./public
+# The dashboard's scripts include Svelte's runtime (MIT); ship its licence.
+COPY --from=web /web/node_modules/svelte/LICENSE.md /usr/share/doc/svelte/LICENSE.md
+# The dashboard serves the Geist and Geist Mono fonts (SIL OFL 1.1); ship their licences.
+COPY --from=web /web/node_modules/@fontsource-variable/geist/LICENSE /usr/share/doc/geist-font/LICENSE
+COPY --from=web /web/node_modules/@fontsource-variable/geist-mono/LICENSE /usr/share/doc/geist-mono-font/LICENSE
 ENV DATA_DIR=/data
 VOLUME /data
 EXPOSE 3000 3443

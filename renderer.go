@@ -104,7 +104,7 @@ func (p PixletRenderer) Schema(ctx context.Context, m Module) (json.RawMessage, 
 			if resp.StatusCode == http.StatusOK && rerr == nil && json.Valid(body) {
 				return body, nil
 			}
-			return nil, fmt.Errorf("pixlet serve: schema answered %s", resp.Status)
+			return nil, fmt.Errorf("pixlet serve: schema returned %s", resp.Status)
 		}
 		select {
 		case <-ctx.Done():

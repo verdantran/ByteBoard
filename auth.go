@@ -117,7 +117,7 @@ func (a *Auth) Authenticated(r *http.Request) bool {
 func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !a.enabled {
-			http.Error(w, "Admin endpoints are disabled: set ADMIN_PASSWORD to enable them.", http.StatusForbidden)
+			http.Error(w, "Admin access is disabled. Set ADMIN_PASSWORD on the server to enable it.", http.StatusForbidden)
 			return
 		}
 		if !a.Authenticated(r) {
@@ -130,7 +130,7 @@ func (a *Auth) Require(next http.HandlerFunc) http.HandlerFunc {
 
 func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if !a.enabled {
-		http.Error(w, "Admin endpoints are disabled: set ADMIN_PASSWORD to enable them.", http.StatusForbidden)
+		http.Error(w, "Admin access is disabled. Set ADMIN_PASSWORD on the server to enable it.", http.StatusForbidden)
 		return
 	}
 	var body struct {
@@ -163,7 +163,7 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	token, err := a.newSession(ttl)
 	if err != nil {
 		slog.Error("creating session", "err", err)
-		http.Error(w, "Could not create session.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't create a session.", http.StatusInternalServerError)
 		return
 	}
 	http.SetCookie(w, &http.Cookie{

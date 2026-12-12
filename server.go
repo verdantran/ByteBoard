@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	errNoModules = errors.New("no star modules available to run")
-	errNotFound  = errors.New("no app with that id")
+	errNoModules = errors.New("no apps available to run")
+	errNotFound  = errors.New("App not found.")
 )
 
 const previewTTL = time.Minute
@@ -374,7 +374,7 @@ func (s *Server) Show(ctx context.Context, id string) (Module, error) {
 	defer s.mu.Unlock()
 	idx := s.indexOf(id)
 	if gen != s.generation || idx < 0 {
-		return Module{}, errors.New("the app list changed while rendering; try again")
+		return Module{}, errors.New("The app list changed while rendering. Please try again.")
 	}
 	if err != nil {
 		s.failLocked(idx, m, err)

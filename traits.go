@@ -147,7 +147,7 @@ func (s *Server) handleRepoTraits(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, dir := q.Get("commit"), q.Get("dir")
 	if !shaRe.MatchString(sha) || !validAppDir(dir) {
-		http.Error(w, "Invalid commit or app directory.", http.StatusBadRequest)
+		http.Error(w, "Invalid commit or app folder.", http.StatusBadRequest)
 		return
 	}
 	key := owner + "/" + repo + "@" + sha + ":" + dir
@@ -163,7 +163,7 @@ func (s *Server) handleRepoTraits(w http.ResponseWriter, r *http.Request) {
 		}
 		i := slices.IndexFunc(apps, func(a RepoApp) bool { return a.Dir == dir })
 		if i < 0 {
-			http.Error(w, "No app there.", http.StatusNotFound)
+			http.Error(w, "App not found in that repository.", http.StatusNotFound)
 			return
 		}
 		var sources [][]byte

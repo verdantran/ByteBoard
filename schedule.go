@@ -95,22 +95,22 @@ func defaultSettings() Settings {
 
 func (d Display) validate() error {
 	if d.DwellSeconds < 3 || d.DwellSeconds > 600 {
-		return errors.New("Time per app must be 3 to 600 seconds.")
+		return errors.New("Time per app must be between 3 and 600 seconds.")
 	}
 	if d.MaxHoldSeconds < 10 || d.MaxHoldSeconds > 900 {
-		return errors.New("Longest first loop must be 10 to 900 seconds.")
+		return errors.New("Max animation time must be between 10 and 900 seconds.")
 	}
 	if d.MaxHoldSeconds < d.DwellSeconds {
-		return errors.New("Longest first loop can't be shorter than the time per app.")
+		return errors.New("Max animation time can't be shorter than time per app.")
 	}
 	if d.Transition != "random" && d.Transition != "none" && !slices.Contains(transitionStyles, d.Transition) {
-		return errors.New("Unknown transition.")
+		return errors.New("Invalid transition style.")
 	}
 	if d.TransitionMs < 0 || d.TransitionMs > 3000 {
-		return errors.New("Transition length must be 0 to 3000 ms.")
+		return errors.New("Transition duration must be between 0 and 3000 ms.")
 	}
 	if d.Splash != "random" && !slices.Contains(splashStyles, d.Splash) {
-		return errors.New("Unknown splash style.")
+		return errors.New("Invalid start-up animation.")
 	}
 	return nil
 }
@@ -119,7 +119,7 @@ func (d Display) validate() error {
 func minutes(hhmm string) (int, error) {
 	t, err := time.Parse("15:04", hhmm)
 	if err != nil || len(hhmm) != 5 {
-		return 0, fmt.Errorf("%q is not a time like 07:30", hhmm)
+		return 0, fmt.Errorf("%q must be in HH:MM format (like 07:30)", hhmm)
 	}
 	return t.Hour()*60 + t.Minute(), nil
 }
@@ -153,10 +153,10 @@ func (r Routine) activeAt(now time.Time) bool {
 func (r *Routine) validate() error {
 	r.Name = strings.TrimSpace(r.Name)
 	if r.Name == "" || utf8.RuneCountInString(r.Name) > 60 {
-		return errors.New("Give the routine a name of up to 60 characters.")
+		return errors.New("Enter a schedule name (up to 60 characters).")
 	}
 	if len(r.Days) == 0 {
-		return errors.New("Pick at least one day.")
+		return errors.New("Choose at least one day.")
 	}
 	slices.Sort(r.Days)
 	r.Days = slices.Compact(r.Days)
@@ -174,26 +174,26 @@ func (r *Routine) validate() error {
 	if r.Playlist != "" {
 		r.Apps = nil // the playlist's apps are used
 	} else if len(r.Apps) == 0 {
-		return errors.New("Pick at least one app or a playlist.")
+		return errors.New("Select at least one app or a playlist.")
 	}
 	if len(r.Apps) > maxRoutineApps {
-		return fmt.Errorf("A routine can have up to %d apps.", maxRoutineApps)
+		return fmt.Errorf("A schedule can have up to %d apps.", maxRoutineApps)
 	}
 	for _, id := range r.Apps {
 		if id == "" || len(id) > 300 {
-			return errors.New("Invalid app id.")
+			return errors.New("Invalid app ID.")
 		}
 	}
 	r.Apps = slices.Compact(r.Apps)
 	if r.Brightness != nil && (*r.Brightness < 0 || *r.Brightness > 100) {
-		return errors.New("Brightness must be 0 to 100.")
+		return errors.New("Brightness must be between 0 and 100.")
 	}
 	return nil
 }
 
 func (st *Settings) validate() error {
 	if st.Brightness < 0 || st.Brightness > 100 || st.QuietHours.Brightness < 0 || st.QuietHours.Brightness > 100 {
-		return errors.New("Brightness must be 0 to 100.")
+		return errors.New("Brightness must be between 0 and 100.")
 	}
 	if _, err := minutes(st.QuietHours.Start); err != nil {
 		return fmt.Errorf("Quiet hours start: %w", err)

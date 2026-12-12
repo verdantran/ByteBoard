@@ -36,7 +36,7 @@ func (m *messageRequest) validate() error {
 	// One line: the font has no use for tabs or newlines.
 	m.Text = strings.Join(strings.FieldsFunc(m.Text, unicode.IsSpace), " ")
 	if m.Text == "" {
-		return errors.New("Type a message.")
+		return errors.New("Enter a message.")
 	}
 	if utf8.RuneCountInString(m.Text) > maxMessageRunes {
 		return errors.New("Messages can be up to 200 characters.")
@@ -45,7 +45,7 @@ func (m *messageRequest) validate() error {
 		m.Color = "#FFFFFF"
 	}
 	if !hexColorRe.MatchString(m.Color) {
-		return errors.New("Colour must look like #FFB020.")
+		return errors.New("Colour must be a hex code like #FFB020.")
 	}
 	return nil
 }
@@ -53,7 +53,7 @@ func (m *messageRequest) validate() error {
 // messageModule writes the built-in message app where pixlet can read it.
 func (s *Server) messageModule(m messageRequest) (Module, error) {
 	if s.store == nil {
-		return Module{}, errors.New("Messages need a writable data folder (DATA_DIR).")
+		return Module{}, errors.New("Sending messages requires a writable data folder (DATA_DIR).")
 	}
 	rel := filepath.Join("builtin", "message.star")
 	if err := s.store.WriteFile(rel, messageStar); err != nil {
@@ -72,7 +72,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	var m messageRequest
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&m); err != nil {
-		http.Error(w, "Expected a message as JSON.", http.StatusBadRequest)
+		http.Error(w, "Invalid JSON body.", http.StatusBadRequest)
 		return
 	}
 	if err := m.validate(); err != nil {
@@ -96,7 +96,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if r.Context().Err() == nil {
 			slog.Error("rendering message", "err", err)
-			http.Error(w, "Could not draw the message.", http.StatusInternalServerError)
+			http.Error(w, "Couldn't render the message.", http.StatusInternalServerError)
 		}
 		return
 	}

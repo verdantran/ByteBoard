@@ -178,13 +178,13 @@ func (s *Server) deviceFromRequest(r *http.Request) (Device, bool) {
 func (s *Server) requireDevice(next func(http.ResponseWriter, *http.Request, Device)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.TLS == nil && !s.deviceAllowHTTP {
-			http.Error(w, "Device endpoints need HTTPS.", http.StatusForbidden)
+			http.Error(w, "Device endpoints require HTTPS.", http.StatusForbidden)
 			return
 		}
 		d, ok := s.deviceFromRequest(r)
 		if !ok {
 			time.Sleep(failureDelay / 4) // slow down token guessing a little
-			http.Error(w, "Unknown device.", http.StatusUnauthorized)
+			http.Error(w, "Invalid device token.", http.StatusUnauthorized)
 			return
 		}
 		s.noteDevice(d.ID, r)
@@ -269,7 +269,7 @@ func (s *Server) handleDeviceNext(w http.ResponseWriter, r *http.Request, d Devi
 		return
 	case err != nil:
 		slog.Error("rendering for device", "device", d.Name, "err", err)
-		http.Error(w, "Error rendering the next app.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't render the next app.", http.StatusInternalServerError)
 		return
 	}
 	writeImage(w, m, img)
@@ -313,7 +313,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 // the server keeps just its hash.
 func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
-		http.Error(w, "Devices need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		http.Error(w, "Pairing devices requires a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return
 	}
 	var body struct {
@@ -326,12 +326,12 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	name := strings.TrimSpace(body.Name)
 	if name == "" || utf8.RuneCountInString(name) > 40 {
-		http.Error(w, "Give the device a name of up to 40 characters.", http.StatusBadRequest)
+		http.Error(w, "Enter a device name (up to 40 characters).", http.StatusBadRequest)
 		return
 	}
 	token, err := newDeviceToken()
 	if err != nil {
-		http.Error(w, "Could not create a token.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't generate a device token.", http.StatusInternalServerError)
 		return
 	}
 	d := Device{ID: newRoutineID(), Name: name, TokenHash: hashToken(token), CreatedAt: s.now()}
@@ -345,7 +345,7 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 	next := append(slices.Clone(s.devices), d)
 	if err := s.store.SaveDevices(next); err != nil {
 		slog.Error("saving devices", "err", err)
-		http.Error(w, "Could not save the device.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save the device.", http.StatusInternalServerError)
 		return
 	}
 	s.devices = next
@@ -357,7 +357,7 @@ func (s *Server) handleAddDevice(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
-		http.Error(w, "Devices need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		http.Error(w, "Pairing devices requires a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return
 	}
 	id := r.PathValue("id")
@@ -365,13 +365,13 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id })
 	if i < 0 {
-		http.Error(w, "No such device.", http.StatusNotFound)
+		http.Error(w, "Device not found.", http.StatusNotFound)
 		return
 	}
 	next := slices.Delete(slices.Clone(s.devices), i, i+1)
 	if err := s.store.SaveDevices(next); err != nil {
 		slog.Error("saving devices", "err", err)
-		http.Error(w, "Could not remove the device.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't remove the device.", http.StatusInternalServerError)
 		return
 	}
 	s.devices = next
@@ -383,7 +383,7 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 // fingerprint to compare and the port the device should use.
 func (s *Server) handleDeviceTLS(w http.ResponseWriter, r *http.Request) {
 	if s.tls == nil {
-		http.Error(w, "HTTPS is off. It needs a writable data folder (DATA_DIR), and TLS_PORT not set to off.", http.StatusServiceUnavailable)
+		http.Error(w, "HTTPS is disabled. Pairing requires a writable data folder (DATA_DIR) and TLS_PORT enabled.", http.StatusServiceUnavailable)
 		return
 	}
 	writeJSON(w, s.tls)

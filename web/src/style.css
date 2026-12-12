@@ -14,8 +14,8 @@
   --glass-strong: rgba(255, 255, 255, .085);
   --gutter: clamp(1.25rem, 5vw, 4.5rem);
   --ease: cubic-bezier(.2, .7, .2, 1);
-  --sans: Geist, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "Geist Variable", Geist, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Names the page scripts use in inline styles. */
   --bg: var(--ink);
@@ -43,6 +43,7 @@ body {
   color: var(--haze);
   font: 400 1rem/1.6 var(--sans);
   -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
 }
 a { color: inherit; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
@@ -77,7 +78,8 @@ h3 { font-size: 1.125rem; line-height: 1.3; letter-spacing: -.015em; }
 /* Header */
 .top {
   display: flex; align-items: center; justify-content: space-between; gap: 1rem;
-  padding: 1.25rem var(--gutter);
+  /* Added to the home screen, the page runs under the phone's status bar. */
+  padding: calc(1.25rem + env(safe-area-inset-top)) max(var(--gutter), env(safe-area-inset-right)) 1.25rem max(var(--gutter), env(safe-area-inset-left));
   view-transition-name: nav;
 }
 .wordmark { display: inline-flex; align-items: center; gap: .6rem; font: 600 1.3rem/1 var(--sans); letter-spacing: -.04em; text-decoration: none; }
@@ -512,7 +514,6 @@ footer { display: flex; flex-wrap: wrap; gap: .5rem 2rem; justify-content: space
 /* Moving between pages. The header and the field stay put, the matrix travels
    to wherever the next page shows it, and the rest hands over: the old page
    drifts out of focus, the new one arrives block by block (see "Arrival"). */
-@view-transition { navigation: auto; }
 ::view-transition-group(*) { animation-duration: .6s; animation-timing-function: var(--ease); }
 ::view-transition-old(root) { animation: page-out .26s cubic-bezier(.4, 0, 1, 1) both; }
 ::view-transition-new(root) { animation: page-in .4s ease both .12s; }
@@ -547,7 +548,11 @@ html.leaving .page, html.leaving .mark, html.leaving footer { opacity: 0; transf
 }
 
 @media (prefers-reduced-motion: reduce) {
-  @view-transition { navigation: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .cats-loading { color: var(--faint); }
+}
+
+/* On a phone, Safari zooms the page when a field with text under 16px takes focus. */
+@media (pointer: coarse) {
+  .input, .pill-field .input, select.input { font-size: 1rem; }
 }

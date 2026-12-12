@@ -102,6 +102,7 @@ export function textDots(s) {
 export const ACCENT = '#FFB020';
 
 export const scenes = {
+  offline: () => scene([{ t: 'OFFLINE', y: 7, c: '#E8E8EA' }, { t: 'NO SERVER', f: '3', y: 19, c: '#8A8A92' }]),
   waiting: () => scene([{ t: 'WAITING', y: 7, c: '#E8E8EA' }, { t: 'FOR THE MATRIX', f: '3', y: 19, c: '#8A8A92' }]),
   empty: () => scene([{ t: 'NO APPS', y: 9, c: '#E8E8EA' }, { t: 'ADD SOME', f: '3', y: 20, c: ACCENT }]),
   err: () => scene([{ t: 'ERR', s: 2, y: 9, c: '#FF5A4E' }]),
@@ -272,9 +273,21 @@ export class Matrix {
     this.boot = 1;
     this.fps = fps;
     this.visible = true;
-    new ResizeObserver(() => this.resize()).observe(el);
-    new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; if (this.visible) this.kick(); }).observe(el);
+    this.observers = [
+      new ResizeObserver(() => this.resize()),
+      new IntersectionObserver(([e]) => { this.visible = e.isIntersecting; if (this.visible) this.kick(); }),
+    ];
+    for (const o of this.observers) o.observe(el);
     this.resize();
+  }
+
+  // Stop drawing and let go of the element (its component is going away).
+  destroy() {
+    for (const o of this.observers) o.disconnect();
+    cancelAnimationFrame(this.raf);
+    this.transitioning = false;
+    this.visible = false;
+    this.canvas.remove();
   }
 
   resize() {
@@ -390,7 +403,7 @@ export class Matrix {
       }
     }
     // The overall colour of what's lit, at full strength, for the glow behind
-    // the matrix (shell.js reads it). Rounded so small changes don't churn.
+    // the matrix (App.svelte reads it). Rounded so small changes don't churn.
     const k = 255 / Math.max(sr, sg, sb, 1), q = (v) => Math.round(v * k / 16) * 16;
     const light = sr + sg + sb > 2000 ? `rgb(${Math.min(255, q(sr))}, ${Math.min(255, q(sg))}, ${Math.min(255, q(sb))})` : '';
     if (light !== this.light) this.el.dataset.light = this.light = light;

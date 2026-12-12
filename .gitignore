@@ -5,3 +5,5 @@ output/*
 pixlet.*
 /matrix-api
 /ByteBoardAPI
+/public/
+web/node_modules/

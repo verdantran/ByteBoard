@@ -36,10 +36,10 @@ const (
 func (p *Playlist) validate() error {
 	p.Name = strings.TrimSpace(p.Name)
 	if p.Name == "" || utf8.RuneCountInString(p.Name) > 60 {
-		return errors.New("Give the playlist a name of up to 60 characters.")
+		return errors.New("Enter a playlist name (up to 60 characters).")
 	}
 	if len(p.Apps) == 0 {
-		return errors.New("Pick at least one app.")
+		return errors.New("Select at least one app.")
 	}
 	if len(p.Apps) > maxPlaylistApps {
 		return fmt.Errorf("A playlist can have up to %d apps.", maxPlaylistApps)
@@ -48,7 +48,7 @@ func (p *Playlist) validate() error {
 	apps := p.Apps[:0]
 	for _, id := range p.Apps {
 		if id == "" || len(id) > 500 {
-			return errors.New("Invalid app.")
+			return errors.New("Invalid app ID.")
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -114,7 +114,7 @@ func (s *Server) handlePlaylists(w http.ResponseWriter, r *http.Request) {
 // should move on at once (the selection changed).
 func (s *Server) savePlaylists(w http.ResponseWriter, change func(*Playlists) (int, string)) bool {
 	if s.store == nil {
-		http.Error(w, "Playlists need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		http.Error(w, "Playlists require a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return false
 	}
 	s.mu.Lock()
@@ -128,7 +128,7 @@ func (s *Server) savePlaylists(w http.ResponseWriter, change func(*Playlists) (i
 	if err := s.store.SavePlaylists(next); err != nil {
 		s.mu.Unlock()
 		slog.Error("saving playlists", "err", err)
-		http.Error(w, "Could not save playlists.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save playlists.", http.StatusInternalServerError)
 		return false
 	}
 	s.playlists = next
@@ -152,7 +152,7 @@ func readPlaylist(w http.ResponseWriter, r *http.Request) (Playlist, bool) {
 	var p Playlist
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
-		http.Error(w, "Expected a playlist as JSON.", http.StatusBadRequest)
+		http.Error(w, "Invalid JSON body.", http.StatusBadRequest)
 		return p, false
 	}
 	if err := p.validate(); err != nil {
@@ -190,7 +190,7 @@ func (s *Server) handleUpdatePlaylist(w http.ResponseWriter, r *http.Request) {
 	if s.savePlaylists(w, func(ps *Playlists) (int, string) {
 		i := slices.IndexFunc(ps.Playlists, func(x Playlist) bool { return x.ID == p.ID })
 		if i < 0 {
-			return http.StatusNotFound, "No such playlist."
+			return http.StatusNotFound, "Playlist not found."
 		}
 		ps.Playlists[i] = p
 		return 0, ""
@@ -204,11 +204,11 @@ func (s *Server) handleDeletePlaylist(w http.ResponseWriter, r *http.Request) {
 	if s.savePlaylists(w, func(ps *Playlists) (int, string) {
 		i := slices.IndexFunc(ps.Playlists, func(x Playlist) bool { return x.ID == id })
 		if i < 0 {
-			return http.StatusNotFound, "No such playlist."
+			return http.StatusNotFound, "Playlist not found."
 		}
 		for _, r := range s.routines {
 			if r.Playlist == id {
-				return http.StatusConflict, "The routine \"" + r.Name + "\" plays this playlist. Change the routine first."
+				return http.StatusConflict, "This playlist is used by the schedule \"" + r.Name + "\". Remove or change that schedule first."
 			}
 		}
 		ps.Playlists = slices.Delete(ps.Playlists, i, i+1)
@@ -233,7 +233,7 @@ func (s *Server) handleActivePlaylist(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.savePlaylists(w, func(ps *Playlists) (int, string) {
 		if body.ID != "" && !slices.ContainsFunc(ps.Playlists, func(x Playlist) bool { return x.ID == body.ID }) {
-			return http.StatusNotFound, "No such playlist."
+			return http.StatusNotFound, "Playlist not found."
 		}
 		ps.Active = body.ID
 		return 0, ""

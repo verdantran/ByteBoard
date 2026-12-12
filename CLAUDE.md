@@ -1,13 +1,14 @@
 # ByteBoard
 
-A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LED matrix, plus a dashboard in `public/`
-(plain HTML/CSS/JS modules, no build step). The matrix runs firmware based on Tidbyt's open-source hdk.
+A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LED matrix, plus a dashboard in `web/`
+(a Svelte 5 single-page app built with Vite into `public/`, which the Go server serves; `public/` is not in git). The matrix runs firmware based on Tidbyt's open-source hdk.
 
 ## Commands
 
 - `go test -race ./...`: unit tests use a fake renderer. `TestPixletRenderer` also runs a real pixlet when `PIXLET_BIN` is set.
 - `go vet ./...` and `gofmt -l .` must be clean.
-- `node --check public/assets/*.js` for a quick syntax check of the dashboard.
+- `cd web && npm ci && npm run build` builds the dashboard into `public/`; it must finish with no warnings.
+  `npm run dev` serves it with live reload and passes `/api` to `http://localhost:3000` (or `API=…`).
 - `docker buildx build --platform linux/amd64 -t matrix-api .` (or `linux/arm64` for a Pi).
 
 ## Licensing and naming: check on every change that touches these
@@ -28,8 +29,11 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   refresh those files from the matching versions.
 - **New dependencies:** if you add a Go module, bundled binary, font, image or vendored code, check its licence first,
   add it to the "Third-party software" table, and include its licence or notice file if it requires one. Avoid
-  copyleft (GPL/AGPL) code in the image without asking the user. The dashboard currently loads Geist and Geist Mono
-  (both SIL OFL) from Google Fonts; if they are ever self-hosted, ship their OFL licence files alongside.
+  copyleft (GPL/AGPL) code in the image without asking the user. The dashboard serves Geist and Geist Mono
+  itself (both SIL OFL, no reserved font name; from the `@fontsource-variable` packages), and the `Dockerfile`
+  copies their licences into `/usr/share/doc/`. Nothing is loaded from a font service, and the CSP doesn't allow it. Its
+  scripts include Svelte's runtime (MIT); the `Dockerfile` copies Svelte's licence into `/usr/share/doc/svelte/`.
+  Anything added to `web/package.json` that ends up in the built scripts needs the same treatment.
 - **Code copied from Tidbyt repos** must keep its Apache 2.0 header and copyright line, and gain a note that it was modified.
 - **Previews run code:** a preview executes the app on the server, so on Add apps, previews of apps that aren't installed
   stay click-to-run. Running them automatically needs the per-browser opt-in, which shows the risks first. Don't
@@ -51,7 +55,15 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   apps. All writes go through `os.Root` inside `DATA_DIR`.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
 - App ids are `local/…`, `github/<owner>/<repo>/…` or `upload/…`.
-- `public/assets/led.js` draws frames on the real 64×32 grid. It splits animated WebPs itself, because `ImageDecoder`
+- `web/src`: `App.svelte` is the shell (particle field, header, toasts) and picks the page from the address;
+  `pages/` holds one component per page, `components/` the shared pieces, `lib/` the plain modules (API calls, the
+  router, session and toast state). `style.css` is one global stylesheet. `main.go`'s `dashboard` handler answers
+  the page addresses (`/app`, `/add`, `/settings`, `/login`) with `index.html`; a new page needs adding there too.
+- The CSP allows only the dashboard's own script files, so nothing may add an inline script.
+- The dashboard installs as an app (`web/public/manifest.json`) and opens offline through a service worker
+  (`web/src/sw.js`; `vite.config.js` fills in the list of built files). The worker must never keep or answer
+  anything under `/api/`. A new file in `web/public/` is kept offline automatically.
+- `web/src/lib/led.js` draws frames on the real 64×32 grid. It splits animated WebPs itself, because `ImageDecoder`
   isn't available over plain HTTP on a LAN IP. Keep it that way.
 
 ## The firmware contract

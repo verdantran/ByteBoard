@@ -6,62 +6,39 @@ cycling through every app under `star_modules/`. A `config.json` next to a `.sta
 
 ## Dashboard
 
-Open `http://localhost:3000/` for the dashboard: what the matrix is showing right now, the rotation with a live
-preview of every app, and the failed list. Signed in, you can skip ahead, put an app on the matrix, edit an app's
-config with a live preview, rescan, and add apps from a GitHub repository or by uploading a `.star` file.
+Open `http://localhost:3000/` to see what your matrix is showing right now, browse live previews of your library, and check any failed apps. Once signed in, you can skip apps, show an app immediately, send messages, edit app settings with a live preview, rescan, and add apps from GitHub or by uploading a `.star` file.
 
-Apps you add and config you save live in the data folder (`DATA_DIR`), not in `star_modules`, which is only read:
+Apps you add and settings you save are stored in the data folder (`DATA_DIR`), leaving `star_modules` read-only:
 
 ```
 data/
-  config-overrides.json      saved config, by app id (wins over a config.json next to the app)
-  sources.json               repositories apps were added from, pinned to a commit
-  github/<owner>/<repo>/...  apps added from GitHub (.star files, manifest.yaml, and the images or data files the code loads)
+  config-overrides.json      saved app settings, by app ID (overrides any config.json next to the app)
+  sources.json               GitHub repositories you've installed apps from, pinned to a commit
+  github/<owner>/<repo>/...  apps installed from GitHub (.star files, manifest.yaml, and any assets they load)
   uploads/<name>-<id>/...    uploaded apps
 ```
 
-Each app has an id made of where it came from and its path: `local/clock/clock.star`, `github/owner/repo/apps/x/x.star`
-or `upload/my_app-1a2b3c/my_app.star`. An app is only added once a test render passes. Apps run on the server and
-can reach the internet and your network, so only add code you trust.
+Each app ID combines its source and path: `local/clock/clock.star`, `github/owner/repo/apps/x/x.star`, or `upload/my_app-1a2b3c/my_app.star`. Apps are test-rendered before being added. Because apps run on your server and can access the internet and your local network, only add apps you trust.
 
 ## Playlists, schedules, brightness and quiet hours
 
-Every app you have added is in your **library**, and by default the matrix plays all of it. A **playlist** is a set
-of apps picked from the library: play one from the dashboard and the matrix shows only its apps until you stop it.
+Every installed app lives in your **library**, and by default the matrix cycles through all of them. A **playlist** is a group of apps chosen from your library. Play a playlist from the dashboard and the matrix will only show those apps until you stop it.
 
-A playlist can also play on a **schedule**, e.g. tube status and train times on weekdays 05:00–06:00: open the
-settings on its row in the dashboard and choose the days and times. While a schedule is on, the matrix shows only
-that playlist's apps, then goes back to what it was playing. A schedule can keep its apps out of normal play the
-rest of the time, and can set its own brightness. Times can run past midnight (23:00–01:00 belongs to the day it
-starts). The API calls a schedule a routine (`/api/routines`); one made there for hand-picked apps still runs, and
-the dashboard lists it so it can be removed.
+You can also run a playlist on a **schedule** (for example, tube status and train times on weekdays from 05:00 to 06:00). Click **Edit** on a playlist and enable its schedule to pick days and times. While a schedule is active, the matrix switches to that playlist and returns to what was playing before once it ends. Schedules can also hide their apps from normal rotation outside scheduled hours and set a custom brightness. Times can cross midnight (23:00–01:00 belongs to the day it starts). In the API, schedules are called routines (`/api/routines`); routines created directly via the API with individual apps still run and appear in the dashboard so you can remove them.
 
-**Settings** hold the normal brightness and **quiet hours**: a nightly window with its own brightness (0 turns the
-display off). A schedule's own brightness wins over quiet hours. Brightness is a percentage of the panel's safe maximum.
+**Settings** let you configure normal brightness and **quiet hours** (a daily time window with its own brightness, where 0% turns the display off). A schedule's custom brightness overrides quiet hours while it runs. Brightness is a percentage of the panel's safe maximum.
 
-The matrix learns its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk
-firmware fades to it over two seconds. Set `TZ` so the times match your clock.
+The matrix reads its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk firmware smoothly fades to it over two seconds. Set `TZ` so schedules and quiet hours match your local time.
 
-Settings also hold **playback**: how long each app stays on the matrix (an animation always plays through once
-first), the longest an animation's first loop may hold it, the transition between apps, and the **start-up
-animation** (plasma, greyscale plasma, ripples, starfield, fire or random). The start-up animation ends with a
-padlock showing whether the matrix's connection is secure; a paired matrix keeps the choice for its next start and
-plays a preview when it changes.
+Settings also control **playback**: how long each app stays on screen (animations always finish at least one full loop), the maximum time an animation can run before moving on, the transition effect between apps, and the **start-up animation** (plasma, greyscale plasma, ripples, starfield, fire, or random). The start-up animation ends with a padlock showing whether the matrix's connection is secure. Paired matrices remember this choice for the next boot and play a preview whenever you change it.
 
 ## Devices
 
-A matrix can be **paired** (Settings → Devices). Pairing gives it its own token, shown once and stored only as a
-hash, and has it talk to the server over HTTPS on `TLS_PORT`. The server creates a self-signed certificate in the
-data folder on first start and logs its SHA-256 fingerprint. The firmware's `configure.py` fetches the certificate,
-shows the fingerprint for you to compare with the dashboard's, and the matrix then pins that exact certificate. Browsers
-will warn about it, since no authority signed it; that's expected.
+You can **pair** a matrix under Settings → Devices. Pairing creates a unique device token (shown once and stored only as a hash) and connects the matrix over HTTPS on `TLS_PORT`. On first start, the server generates a self-signed certificate in the data folder and logs its SHA-256 fingerprint. When you run the firmware's `configure.py`, it fetches the certificate and displays the fingerprint so you can verify it against the dashboard; the matrix then pins that exact certificate. Browsers will show a warning because the certificate is self-signed, which is expected.
 
-A paired matrix keeps one request open to `/api/device/events`. The server answers it as soon as brightness,
-playback settings or the schedule change, or when you skip or show an app, so changes reach the matrix within a
-second or two. It fetches images from `/api/device/next` when it's ready for the next one. Removing a device revokes
-its token at once.
+A paired matrix holds open a request to `/api/device/events`. Whenever you change brightness, playback settings, schedules, skip an app, or send a message, the server responds right away so updates reach the matrix within a couple of seconds. When it's ready for the next app, it fetches it from `/api/device/next`. Removing a device revokes its token immediately.
 
-Unpaired matrices keep working through `/api/apps/execute` over plain HTTP.
+Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
 ## Endpoints
 
@@ -70,65 +47,60 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
-| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Apps that fail are moved to the failed list. The `X-Brightness` header (0–100) says how bright the matrix should be. |
-| GET | `/api/apps/current` | | The last image sent to the matrix, without advancing (`204` if nothing yet) |
-| GET | `/api/apps` | | JSON list of apps in the rotation. `config` is only included when signed in; `hasConfig` says whether there is one. Apps added from GitHub have `codeUrl`, their source at the commit installed. |
-| GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden as above), with `attempts` and `nextRetry`. Failed apps are tried again after 5 min, 15 min, 45 min, about 2 h, then every 6 h, and rejoin the rotation once they render. Saving an app's config retries it within a minute. |
-| GET | `/api/status` | | Rotation size, failed count, the current app, the next ones, and what the server allows. `schedule` includes the brightness, the chosen playlist's name and the `display` playback settings, so the dashboard's matrix transitions as the real one does. |
-| GET | `/api/apps/preview?id=` | | Renders an app without touching the rotation (cached for a minute) |
+| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Failing apps move to the failed list. The `X-Brightness` header (0–100) sets the matrix brightness. |
+| GET | `/api/apps/current` | | Last image sent to the matrix, without advancing (`204` if none yet) |
+| GET | `/api/apps` | | JSON list of active apps. `config` is only included when signed in; `hasConfig` indicates whether config exists. GitHub apps include `codeUrl` pointing to the installed commit. |
+| GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden unless signed in), with `attempts` and `nextRetry`. Failed apps are retried after 5 min, 15 min, 45 min, ~2 h, then every 6 h, and rejoin rotation once they render. Saving an app's config retries it within a minute. |
+| GET | `/api/status` | | Active app count, failed count, current app, upcoming apps, and server capabilities. `schedule` includes current brightness, active playlist name, and `display` playback settings so the dashboard mirrors transitions. |
+| GET | `/api/apps/preview?id=` | | Renders an app without advancing the rotation (cached for 1 minute) |
 | GET | `/api/apps/schema?id=` | | The app's settings schema from pixlet, as JSON |
-| POST | `/api/apps/preview?id=` | ✓ | Renders an app with the config in the body, without saving it |
-| GET / PUT | `/api/apps/config?id=` | ✓ | Reads or saves an app's config (saved to the data folder) |
-| POST | `/api/apps/skip` | ✓ | Moves the matrix on to the next app |
-| POST | `/api/apps/show?id=` | ✓ | Puts an app on the matrix now; the rotation carries on from it |
-| POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB"}` (text up to 200 characters, one line) → shows the message on the matrix now, scrolling if it's long; then the rotation carries on |
-| DELETE | `/api/apps?id=` | ✓ | Removes an app you added (apps in `star_modules` can't be removed) |
-| POST | `/api/rescan` | ✓ | Rescans the apps and clears the failed list |
-| POST | `/api/sources/browse` | ✓ | `{"repo": "owner/repo", "ref": "main"}` → the apps in a GitHub repository |
-| GET | `/api/sources/preview?repo=&commit=&dir=` | ✓ | Renders an app from a repository without adding it |
-| GET | `/api/sources/manifest?repo=&commit=&dir=` | ✓ | An app's name, summary, description and author from its `manifest.yaml` (runs nothing) |
-| GET | `/api/sources/traits?repo=&commit=&dir=` | ✓ | What an app does, read from its `.star` files as text (runs nothing): `network` and the `hosts` named in its code, `sends` (POST/PUT/PATCH/DELETE), `settings` count, `location`, `account` (asks for a key, token or sign-in), `secret` (uses a bundled encrypted key), `animated` |
-| POST | `/api/sources/install` | ✓ | `{"repo", "ref", "commit", "apps": [dirs]}` → adds apps, each after a test render of its main file, copying the images and data files its code loads |
-| GET | `/api/sources` | ✓ | Repositories apps were added from |
-| POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's apps to the latest commit of its branch |
-| POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → adds an uploaded app |
-| GET | `/api/routines` | | Routines: when they run and which apps they show |
-| POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}`. Give `"playlist": id` in place of `apps` to play a playlist, following changes to it. |
-| PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
+| POST | `/api/apps/preview?id=` | ✓ | Renders an app with the config in the request body without saving it |
+| GET / PUT | `/api/apps/config?id=` | ✓ | Reads or saves an app's config in the data folder |
+| POST | `/api/apps/skip` | ✓ | Advances the matrix to the next app |
+| POST | `/api/apps/show?id=` | ✓ | Shows an app on the matrix right away; rotation continues from there |
+| POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB"}` (up to 200 characters, single line) → displays the message immediately (scrolling if needed), then resumes rotation |
+| DELETE | `/api/apps?id=` | ✓ | Removes an app added via GitHub or upload (local apps in `star_modules` can't be removed here) |
+| POST | `/api/rescan` | ✓ | Rescans apps and clears the failed list |
+| POST | `/api/sources/browse` | ✓ | `{"repo": "owner/repo", "ref": "main"}` → lists apps in a GitHub repository |
+| GET | `/api/sources/preview?repo=&commit=&dir=` | ✓ | Renders an app from a repository without installing it |
+| GET | `/api/sources/manifest?repo=&commit=&dir=` | ✓ | Reads an app's name, summary, description, and author from `manifest.yaml` (runs no code) |
+| GET | `/api/sources/traits?repo=&commit=&dir=` | ✓ | Inspects an app's `.star` files as text (runs no code): `network`, `hosts`, `sends` (POST/PUT/PATCH/DELETE), `settings` count, `location`, `account` (requires a key, token, or sign-in), `secret` (uses a bundled encrypted key), `animated` |
+| POST | `/api/sources/install` | ✓ | `{"repo", "ref", "commit", "apps": [dirs]}` → test-renders and installs apps along with any images or data files they load |
+| GET | `/api/sources` | ✓ | Lists repositories with installed apps, upload count, and saved repositories |
+| POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's installed apps to the latest commit on its branch |
+| POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → test-renders and adds an uploaded app |
+| GET | `/api/routines` | | Lists schedules (routines): when they run and which apps or playlist they play |
+| POST | `/api/routines` | ✓ | Creates a schedule: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}`. Pass `"playlist": id` instead of `apps` to follow a playlist. |
+| PUT / DELETE | `/api/routines/{id}` | ✓ | Updates or deletes a schedule |
 | GET | `/api/playlists` | | `{"active": id or "", "playlists": [{"id", "name", "apps": [ids]}]}` |
 | POST | `/api/playlists` | ✓ | Creates a playlist: `{"name", "apps": [ids]}` |
-| PUT / DELETE | `/api/playlists/{id}` | ✓ | Changes or deletes a playlist. One a routine plays can't be deleted. |
-| PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` chooses which apps the rotation plays ("" for all). A running routine still takes over; the matrix moves on at once. |
-| GET | `/api/settings` | | Brightness, quiet hours and playback |
-| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Sections left out keep their saved values. |
-| GET | `/api/devices` | ✓ | Paired devices: name, online, last seen, address, firmware, MAC and whether it has the latest settings |
-| POST | `/api/devices` | ✓ | `{"name"}` → pairs a device; the response holds its token, which is never shown again |
+| PUT / DELETE | `/api/playlists/{id}` | ✓ | Updates or deletes a playlist (playlists used by a schedule can't be deleted) |
+| PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` selects the active playlist (`""` plays all apps). Active schedules still take priority; the matrix advances right away. |
+| GET | `/api/settings` | | Returns brightness, quiet hours, and playback settings |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Omitted sections keep their saved values. |
+| GET | `/api/devices` | ✓ | Lists paired devices with online status, last seen time, IP address, firmware, MAC, and sync status |
+| POST | `/api/devices` | ✓ | `{"name"}` → pairs a device and returns its token once |
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
-| GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}`: what pairing needs |
-| GET | `/api/device/events?v=` | device | The device's state as JSON: `{"version", "brightness", "display", "advance"}`. Answers at once if `v` isn't the current version, otherwise waits up to 25 s for a change |
-| GET | `/api/device/next` | device | The next image, like `/api/apps/execute`, or the one a skip or show just put up |
-| GET | `/api/sources/catalog?repo=&commit=` | ✓ | Every app in a repository at a commit: its manifest text and a category guessed from it. Built once per commit (~15 s for ~900 apps) and kept in `data/catalogs/` |
-| DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (its installed apps stay) |
-| POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie: 30 days with `remember`, otherwise until the browser closes (at most 12 hours) |
-| POST | `/api/logout` | | Ends the session |
+| GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}` for device pairing |
+| GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
+| GET | `/api/device/next` | device | Returns the next image (like `/api/apps/execute`), or a frame queued by skip, show, or message |
+| GET | `/api/sources/catalog?repo=&commit=` | ✓ | Manifest text and auto-categorised tags for every app at a commit. Built once per commit (~15 s for ~900 apps) and cached in `data/catalogs/`. |
+| DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (installed apps remain) |
+| POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie (30 days with `remember`, otherwise until the browser closes, max 12 hours) |
+| POST | `/api/logout` | | Signs out and clears the session |
 | GET | `/api/session` | | `{"enabled": bool, "authenticated": bool}` |
 
 ## Authentication
 
-Set `ADMIN_PASSWORD` to enable the admin endpoints; without it they return `403`. Browsers sign in through `/api/login`
-and get an `HttpOnly`, `SameSite=Strict` session cookie. Scripts can send the password as a bearer token instead:
+Set `ADMIN_PASSWORD` to enable admin endpoints; without it they return `403`. Browsers sign in via `/api/login` and receive an `HttpOnly`, `SameSite=Strict` session cookie. Scripts can pass the password as a bearer token instead:
 
 ```
 curl -X POST -H "Authorization: Bearer $ADMIN_PASSWORD" http://localhost:3000/api/rescan
 ```
 
-Wrong passwords are answered after a one-second delay, one at a time. State-changing requests sent by a browser from
-another site are rejected. Sessions are held in memory, so a restart signs everyone out. Over plain HTTP the password
-travels unencrypted: use the dashboard on `https://…:3443` (accepting the certificate warning once), keep the API on
-your LAN, or put it behind an HTTPS proxy such as Caddy or Tailscale.
+Wrong passwords have a one-second delay, handled one at a time. Cross-site state-changing browser requests are rejected. Sessions live in memory, so restarting the server signs everyone out. Over plain HTTP the password is sent unencrypted: use `https://…:3443` (accepting the self-signed certificate warning once), keep the API on your LAN, or put it behind an HTTPS proxy such as Caddy or Tailscale.
 
-Paired devices send `Authorization: Bearer <device token>`. Device tokens only work on the device endpoints, and the
-admin password doesn't work there. Set `DEVICE_ALLOW_HTTP=1` only if a proxy in front terminates TLS.
+Paired devices send `Authorization: Bearer <device token>`. Device tokens only work on device endpoints, and the admin password does not work there. Only set `DEVICE_ALLOW_HTTP=1` if a reverse proxy handles TLS in front of the server.
 
 ## Configuration (environment)
 
@@ -149,8 +121,13 @@ admin password doesn't work there. Set `DEVICE_ALLOW_HTTP=1` only if a proxy in 
 
 ```
 go test ./...
+(cd web && npm ci && npm run build)   # builds the dashboard into public/
 go run .
 ```
+
+The dashboard can be installed to a phone's home screen as an app. Over trusted HTTPS (such as a reverse proxy or tailnet certificate), it caches its own files so it can still open when the server is unreachable and show an offline notice; live matrix status always comes fresh from the server.
+
+The dashboard is a [Svelte](https://svelte.dev) app in `web/`. For development, run `npm run dev` there for a live-reloading copy that proxies API calls to `http://localhost:3000` (set `API=http://host:port` to point elsewhere). The Docker build compiles the dashboard automatically, so the final image doesn't need Node.js.
 
 ## Building and Running in Docker
 
@@ -188,9 +165,14 @@ docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/matrix-api:
 | [golang/freetype](https://github.com/golang/freetype), compiled into pixlet | Font rendering | [FreeType License](https://github.com/golang/freetype/blob/master/LICENSE) (chosen from its FTL/GPLv2 dual licence) |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.3.2, statically linked into pixlet | WebP encoding | [BSD 3-Clause](third_party/licenses/libwebp/COPYING), plus Google's [patent grant](third_party/licenses/libwebp/PATENTS) |
 | [go-libwebp](https://github.com/tronbyt/go-libwebp), compiled into pixlet | Go bindings for libwebp | [BSD 2-Clause](third_party/licenses/go-libwebp/LICENSE) |
+| [Svelte](https://github.com/sveltejs/svelte) 5, its runtime compiled into the dashboard's scripts | The dashboard's interface | [MIT](https://github.com/sveltejs/svelte/blob/main/LICENSE.md) |
+| [Geist and Geist Mono](https://github.com/vercel/geist-font), from the [Fontsource](https://fontsource.org) packages | The dashboard's typefaces, served by the server itself | [SIL Open Font License 1.1](https://github.com/vercel/geist-font/blob/main/OFL.txt) |
+| [Vite](https://github.com/vitejs/vite) and [vite-plugin-svelte](https://github.com/sveltejs/vite-plugin-svelte) | Build the dashboard; not in the image | MIT |
 
 The Docker image includes pixlet's licence at `/usr/share/doc/pixlet/LICENSE.txt`, and the libwebp and go-libwebp
-notices (kept in `third_party/licenses/`) under `/usr/share/doc/libwebp/` and `/usr/share/doc/go-libwebp/`. Portions of this software are
+notices (kept in `third_party/licenses/`) under `/usr/share/doc/libwebp/` and `/usr/share/doc/go-libwebp/`, and
+Svelte's licence at `/usr/share/doc/svelte/LICENSE.md` and the fonts' licences under `/usr/share/doc/geist-font/` and
+`/usr/share/doc/geist-mono-font/`. Portions of this software are
 copyright © The FreeType Project (www.freetype.org). All rights reserved. Apps installed from a repository
 keep that repository's licence; [tidbyt/community](https://github.com/tidbyt/community) is Apache 2.0.
 

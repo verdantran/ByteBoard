@@ -11,6 +11,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // routines and quiet hours need TZ to resolve even without system zone files
@@ -62,7 +64,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("/api/", srv.Routes(auth))
 	if info, err := os.Stat(publicDir); err == nil && info.IsDir() {
-		mux.Handle("/", dashboardHeaders(http.FileServer(http.Dir(publicDir))))
+		mux.Handle("/", dashboardHeaders(dashboard(publicDir)))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -140,10 +142,45 @@ func env(key, fallback string) string {
 
 const publicDir = "public"
 
-// dashboardCSP keeps the dashboard to its own scripts. Fonts come from Google
-// Fonts, and Add apps shows screenshots straight from GitHub.
-const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
-	"font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+// dashboardCSP keeps the dashboard to its own scripts, styles and fonts. Add
+// apps shows screenshots straight from GitHub.
+const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"font-src 'self'; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// dashboardPages are the dashboard's addresses. It is a single-page app, so
+// each one is answered with index.html and the page's script shows the rest.
+var dashboardPages = map[string]bool{"/app": true, "/add": true, "/settings": true, "/login": true}
+
+// dashboard serves the built dashboard from dir: its files, index.html for
+// its page addresses, and a redirect from the addresses it had before it was
+// a single-page app (/add.html).
+func dashboard(dir string) http.Handler {
+	files := http.FileServer(http.Dir(dir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		if page := strings.TrimSuffix(p, ".html"); page != p && (dashboardPages[page] || page == "/index") {
+			if page == "/index" {
+				page = "/"
+			}
+			if r.URL.RawQuery != "" {
+				page += "?" + r.URL.RawQuery
+			}
+			http.Redirect(w, r, page, http.StatusMovedPermanently)
+			return
+		}
+		if dashboardPages[p] {
+			http.ServeFile(w, r, filepath.Join(dir, "index.html"))
+			return
+		}
+		// Built files under /assets/ carry a hash of their contents in their name.
+		if strings.HasPrefix(p, "/assets/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		files.ServeHTTP(w, r)
+	})
+}
 
 func dashboardHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

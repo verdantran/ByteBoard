@@ -1,4 +1,4 @@
-// Helpers shared by the schedule pages and the overview.
+// Days, times and brightness, as the pages show them.
 
 // Days in display order (Monday first), as time.Weekday numbers.
 export const DAYS = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
@@ -19,14 +19,12 @@ export function dimFactor(pct) {
   return pct <= 0 ? 0.06 : 0.4 + 0.6 * Math.pow(pct / 100, 0.45);
 }
 
-export function applyBrightness(matrixEl, glowEl, pct) {
-  matrixEl.classList.add('dimmable');
-  matrixEl.style.setProperty('--dim', dimFactor(pct).toFixed(3));
-  if (glowEl) {
-    glowEl.classList.add('dimmable');
-    glowEl.style.opacity = (pct <= 0 ? 0.03 : 0.07 + 0.15 * Math.pow(pct / 100, 0.45)).toFixed(3);
-  }
+// The glow behind a preview follows the same curve.
+export function glowOpacity(pct) {
+  return pct <= 0 ? 0.03 : 0.07 + 0.15 * Math.pow(pct / 100, 0.45);
 }
+
+export const whenText = (r) => `${daysLabel(r.days)} ${r.start}–${r.end}`;
 
 export function fmtDayTime(iso, zone) {
   const d = new Date(iso);

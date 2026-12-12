@@ -64,7 +64,7 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 		return // client disconnected
 	case err != nil:
 		slog.Error("executing star file", "err", err)
-		http.Error(w, "Error executing starlark file.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't render the next app.", http.StatusInternalServerError)
 		return
 	}
 	writeImage(w, m, img)
@@ -289,7 +289,7 @@ func (s *Server) handleGetConfig(w http.ResponseWriter, r *http.Request) {
 // config.json is left alone; the saved copy takes precedence.
 func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	if s.store == nil {
-		http.Error(w, "Saving config needs a writable DATA_DIR.", http.StatusServiceUnavailable)
+		http.Error(w, "Saving config requires a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return
 	}
 	m, ok := s.moduleFromQuery(w, r)
@@ -302,7 +302,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.store.SetOverride(m.ID, raw); err != nil {
 		slog.Error("saving config", "module", m.ID, "err", err)
-		http.Error(w, "Could not save config.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't save config.", http.StatusInternalServerError)
 		return
 	}
 	s.mu.Lock()
@@ -332,7 +332,7 @@ func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case errors.Is(err, errNoModules):
-		http.Error(w, "No apps can run.", http.StatusConflict)
+		http.Error(w, "No apps are available to play.", http.StatusConflict)
 	case r.Context().Err() != nil:
 	case err != nil:
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -347,7 +347,7 @@ func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, errNotFound.Error(), http.StatusNotFound)
 		return
 	} else if !inRotation {
-		http.Error(w, "That app is in the failed list; rescan to try it again.", http.StatusConflict)
+		http.Error(w, "This app is currently failing. Rescan to try it again.", http.StatusConflict)
 		return
 	}
 	m, err := s.Show(r.Context(), id)
@@ -364,7 +364,7 @@ func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
 	if err := s.Rescan(); err != nil {
 		slog.Error("rescan failed", "err", err)
-		http.Error(w, "Error scanning star modules.", http.StatusInternalServerError)
+		http.Error(w, "Couldn't scan for apps.", http.StatusInternalServerError)
 		return
 	}
 	s.mu.Lock()
