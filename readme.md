@@ -33,13 +33,22 @@ go run .
 
 ## Building and Running in Docker
 
-### x64
-`docker buildx build --platform linux/amd64 -t matrix-api .`
-### ARM
-`docker buildx build --platform linux/arm64 -t matrix-api .`
-
-### Run it
+Build an image for the machine you're on:
 ```
-docker buildx build --platform linux/amd64 -t hal9000:5001/matrix-api:latest .
-docker run -p 3000:3000 -v ./star_modules:/usr/src/app/star_modules -d hal9000:5001/matrix-api
+docker buildx build --platform linux/amd64 -t matrix-api .   # x64
+docker buildx build --platform linux/arm64 -t matrix-api .   # ARM (e.g. Raspberry Pi)
+```
+
+Run it, mounting your apps folder:
+```
+docker run -d -p 3000:3000 -v ./star_modules:/usr/src/app/star_modules matrix-api
+```
+
+The container runs as a non-root user (UID 65532), so the mounted `star_modules` files must be readable by that user.
+
+### Publishing to a registry
+
+To build both architectures and push them to your own registry in one step, replace `<registry>` with its address (for example `registry.example.com:5000`):
+```
+docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/matrix-api:latest --push .
 ```
