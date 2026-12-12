@@ -1,0 +1,368 @@
+import { api, $, h, toast, busy, setLabel, replay, loginURL, icons, whenVisible, limiter } from './common.js';
+import { Matrix, scenes } from './led.js';
+
+const PAGE = 24;
+const queue = limiter(2); // previews fetch from GitHub and render, so go gently
+const describe = limiter(6); // manifests are small text files
+let listing = null;       // the last browse result
+let shown = PAGE;
+const selected = new Set();
+const tiles = new Map();  // dir -> { el, matrix, box, state }
+
+$('#back').innerHTML = icons.back + 'Overview';
+
+async function init() {
+  const s = await api('/api/status');
+  if (!s.auth.enabled || !s.auth.authenticated) {
+    location.replace(s.auth.enabled ? loginURL() : '/');
+    return;
+  }
+  if (!s.canInstall) {
+    $('#unavailable').hidden = false;
+    $('#content').hidden = true;
+    return;
+  }
+  await loadSources(true);
+}
+
+async function loadSources(prefill = false) {
+  const { sources, uploads } = await api('/api/sources');
+  if (prefill && sources.length && !$('#repo').value) {
+    $('#repo').value = 'https://github.com/' + sources[0].owner + '/' + sources[0].repo;
+    $('#ref').value = sources[0].ref || 'main';
+  }
+  const box = $('#sources');
+  box.replaceChildren(
+    ...sources.map((src) => {
+      const btn = h('button.btn.small.ghost', { type: 'button' }, h('span.label', { text: 'Update' }));
+      btn.addEventListener('click', () => update(src, btn));
+      return h('div', { style: 'display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line)' },
+        h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0' },
+          h('span.mono', { style: 'font-size: 14px', text: src.owner + '/' + src.repo }),
+          h('span.faint', { style: 'font-size: 12px', text: `${src.ref} · ${src.commit.slice(0, 7)} · ${src.apps.length} app${src.apps.length === 1 ? '' : 's'}` })),
+        btn);
+    }),
+    h('span', { style: 'display: flex; flex-direction: column; gap: 2px' },
+      h('span', { style: 'font-size: 14px', text: 'Uploads' }),
+      h('span.faint', { style: 'font-size: 12px', text: `${uploads} app${uploads === 1 ? '' : 's'}` })),
+  );
+  if (!sources.length) box.prepend(h('span.faint', { style: 'font-size: 13px', text: 'No repositories yet.' }));
+}
+
+async function update(src, btn) {
+  busy(btn, true, 'Updating…');
+  try {
+    const res = await api('/api/sources/update', { method: 'POST', json: { repo: src.owner + '/' + src.repo } });
+    if (!res.changed) toast(`${src.owner}/${src.repo} is already up to date`);
+    else {
+      const bad = res.results.filter((r) => !r.ok);
+      toast(`Updated to ${res.commit.slice(0, 7)}` + (bad.length ? ` · ${bad.length} kept their old version` : ''), { bad: bad.length > 0 });
+    }
+    await loadSources();
+  } catch (e) {
+    toast(e.message, { bad: true });
+  } finally {
+    busy(btn, false);
+  }
+}
+
+// --- browsing
+
+$('#browse').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('#fetch');
+  busy(btn, true, 'Fetching…');
+  try {
+    listing = await api('/api/sources/browse', { method: 'POST', json: { repo: $('#repo').value, ref: $('#ref').value || 'main' } });
+    selected.clear();
+    shown = PAGE;
+    $('#results').hidden = false;
+    renderApps();
+  } catch (err) {
+    toast(err.message, { bad: true, ms: 6000 });
+  } finally {
+    busy(btn, false);
+  }
+});
+
+$('#search').addEventListener('input', () => { shown = PAGE; renderApps(); });
+$('#more').addEventListener('click', () => { shown += PAGE; renderApps(); });
+
+function matches() {
+  const q = $('#search').value.trim().toLowerCase();
+  return listing.apps.filter((a) => !q || a.name.toLowerCase().includes(q) || a.dir.toLowerCase().includes(q));
+}
+
+function renderApps() {
+  const list = matches();
+  const q = $('#search').value.trim();
+  $('#summary').replaceChildren(
+    h('span', { style: 'color: var(--text); font-weight: 500', text: `${listing.apps.length} apps` }),
+    ` in ${listing.owner}/${listing.repo} at `, h('span.mono', { text: listing.commit.slice(0, 7) }),
+    listing.truncated ? ' (GitHub truncated the listing)' : '');
+  const grid = $('#apps');
+  grid.replaceChildren(...list.slice(0, shown).map((a) => tileFor(a).el));
+  if (!list.length) grid.append(h('div.empty', { style: 'grid-column: 1 / -1', text: q ? `No apps match “${q}”.` : 'No apps found in this repository.' }));
+  $('#more').hidden = list.length <= shown;
+  setLabel($('#more'), `Show more (${list.length - shown} left)`);
+  renderSelection();
+}
+
+// Previewing runs the app's code on the server, so it only happens when asked:
+// per tile, or for every tile once someone accepts the risks (stored per browser).
+const AUTO_KEY = 'byteboard.autoPreview';
+const autoPreview = () => localStorage.getItem(AUTO_KEY) === 'on';
+
+function tileFor(a) {
+  let t = tiles.get(listing.commit + a.dir);
+  if (t) { syncTile(a, t); return t; }
+  const m = h('div.matrix');
+  const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4A4A52; transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
+  const sub = h('span.tile-path', { text: a.dir });
+  const desc = h('span.tile-desc');
+  const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
+  const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
+  const shot = a.image ? screenshot(a, m, preview) : null;
+  const el = h('div.tile.repo-tile', {},
+    select,
+    h('div', { style: 'position: relative' }, m, preview),
+    h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
+      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, sub)));
+  t = { el, select, preview, shot, desc, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
+  tiles.set(listing.commit + a.dir, t);
+  select.addEventListener('click', () => toggle(a, t));
+  preview.addEventListener('click', () => confirmPreview(() => loadPreview(a, t)));
+  whenVisible(el, () => {
+    loadManifest(a, t);
+    if (autoPreview()) loadPreview(a, t);
+  });
+  syncTile(a, t);
+  return t;
+}
+
+// A screenshot the repository ships with the app: just an image, so showing it
+// runs none of the app's code. It's pinned to the same commit as the listing.
+function screenshot(a, m, preview) {
+  const parts = [listing.owner, listing.repo, listing.commit, ...a.image.split('/')].map(encodeURIComponent);
+  const img = h('img.tile-shot', { src: 'https://raw.githubusercontent.com/' + parts.join('/'), alt: `Screenshot of ${a.name}`, loading: 'lazy', decoding: 'async', referrerpolicy: 'no-referrer' });
+  const badge = h('span.shot-badge', { text: 'Screenshot' });
+  img.addEventListener('load', () => {
+    if (img.naturalWidth <= 128) img.style.imageRendering = 'pixelated';
+  });
+  img.addEventListener('error', () => { img.remove(); badge.remove(); preview.classList.remove('corner'); });
+  preview.classList.add('corner');
+  setLabel(preview, 'Live preview');
+  m.append(img, badge);
+  return { img, badge };
+}
+
+async function loadPreview(a, t) {
+  if (t.loaded) return;
+  t.loaded = true;
+  t.preview.hidden = true;
+  t.shot?.img.remove();
+  t.shot?.badge.remove();
+  if (t.state === 'idle' || t.state === 'installed') {
+    t.matrix.setPixels(scenes.loading());
+  }
+  const q = new URLSearchParams({ repo: listing.owner + '/' + listing.repo, commit: listing.commit, dir: a.dir });
+  try {
+    const blob = await queue(() => api('/api/sources/preview?' + q));
+    if (t.state === 'idle' || t.state === 'installed') await t.matrix.setImage(blob);
+  } catch (e) {
+    if (t.state === 'idle') t.matrix.setPixels(scenes.noPreview());
+    t.previewError = e.message;
+    t.sub.title = e.message;
+  }
+}
+
+function previewVisible() {
+  for (const [key, t] of tiles) {
+    if (!key.startsWith(listing.commit) || t.loaded || !t.el.isConnected) continue;
+    const r = t.el.getBoundingClientRect();
+    if (r.bottom > -200 && r.top < innerHeight + 200) loadPreview(listing.apps.find((a) => listing.commit + a.dir === key), t);
+  }
+}
+
+function syncTile(a, t) {
+  const on = selected.has(a.dir);
+  t.select.setAttribute('aria-pressed', String(on));
+  t.select.disabled = t.state === 'installed' || t.state === 'added' || t.state === 'testing';
+  t.el.style.borderColor = t.state === 'added' || t.state === 'installed' ? '#1F5C43' : t.state === 'failed' ? '#5C2420' : on ? 'var(--accent)' : '';
+  t.el.style.boxShadow = on ? '0 0 0 4px rgba(255, 176, 32, .13)' : '';
+  t.box.style.background = on ? 'var(--accent)' : 'transparent';
+  t.box.style.borderColor = on ? 'var(--accent)' : '#4A4A52';
+  t.box.innerHTML = on ? icons.check.replace('currentColor', '#0A0A0B').replace('width="16" height="16"', 'width="12" height="12"') : '';
+  if (t.state !== 'idle' && t.state !== 'installed') t.preview.hidden = true;
+  if (t.state === 'installed') t.sub.textContent = 'Installed';
+}
+
+// Descriptions come from the app's manifest.yaml: plain text, so safe to show.
+async function loadManifest(a, t) {
+  if (a.manifest !== undefined) return showManifest(a, t);
+  a.manifest = null;
+  const q = new URLSearchParams({ repo: listing.owner + '/' + listing.repo, commit: listing.commit, dir: a.dir });
+  try {
+    a.manifest = await describe(() => api('/api/sources/manifest?' + q));
+  } catch { a.manifest = {}; }
+  showManifest(a, t);
+}
+
+function showManifest(a, t) {
+  const m = a.manifest;
+  if (!m) return;
+  if (m.name) {
+    t.name.textContent = m.name;
+    t.select.setAttribute('aria-label', `Select ${m.name}`);
+  }
+  const text = m.desc || m.summary || '';
+  t.desc.textContent = text;
+  t.desc.hidden = !text;
+  t.el.title = [m.name || a.name, m.summary && m.summary !== text ? m.summary : '', text, m.author ? 'By ' + m.author : ''].filter(Boolean).join('\n');
+  if (m.author && t.state === 'idle') t.sub.textContent = 'by ' + m.author;
+}
+
+// The first live preview in a browser explains that it runs the app's code.
+const WARNED_KEY = 'byteboard.previewWarned';
+function confirmPreview(run) {
+  if (localStorage.getItem(WARNED_KEY) || autoPreview()) return run();
+  const d = $('#preview-dialog');
+  d.addEventListener('close', () => {
+    if (d.returnValue !== 'accept') return;
+    localStorage.setItem(WARNED_KEY, '1');
+    run();
+  }, { once: true });
+  d.returnValue = '';
+  d.showModal();
+}
+
+// --- the "always preview" setting
+
+const autoToggle = $('#auto-preview');
+const dialog = $('#risk-dialog');
+autoToggle.checked = autoPreview();
+autoToggle.addEventListener('change', () => {
+  if (!autoToggle.checked) {
+    localStorage.removeItem(AUTO_KEY);
+    toast('Previews now run only when you click Preview');
+    return;
+  }
+  autoToggle.checked = false; // only on once the risks are accepted
+  dialog.showModal();
+});
+dialog.addEventListener('close', () => {
+  if (dialog.returnValue !== 'accept') return;
+  localStorage.setItem(AUTO_KEY, 'on');
+  autoToggle.checked = true;
+  toast('Previews will run automatically in this browser');
+  if (listing) previewVisible();
+});
+
+function toggle(a, t) {
+  if (selected.has(a.dir)) selected.delete(a.dir); else selected.add(a.dir);
+  replay(t.el, 'pop');
+  syncTile(a, t);
+  renderSelection();
+}
+
+function renderSelection() {
+  const n = selected.size;
+  $('#selected').textContent = `${n} selected` + (listing ? ` · showing ${Math.min(shown, matches().length)} of ${matches().length}` : '');
+  const btn = $('#install');
+  btn.disabled = n === 0;
+  setLabel(btn, n ? `Add ${n} app${n === 1 ? '' : 's'}` : 'Add apps');
+}
+
+$('#install').addEventListener('click', async () => {
+  const dirs = [...selected];
+  if (!dirs.length) return;
+  const btn = $('#install');
+  const fill = h('span.fill');
+  btn.prepend(fill);
+  busy(btn, true, `Testing ${dirs.length} app${dirs.length === 1 ? '' : 's'}…`);
+  const byDir = new Map(listing.apps.map((a) => [a.dir, a]));
+  for (const d of dirs) {
+    const t = tiles.get(listing.commit + d);
+    if (!t) continue;
+    t.state = 'testing';
+    t.matrix.setPixels(scenes.testing());
+    t.scan = h('span.scan');
+    t.m.append(t.scan);
+    syncTile(byDir.get(d), t);
+  }
+  try {
+    const res = await api('/api/sources/install', {
+      method: 'POST',
+      json: { repo: listing.owner + '/' + listing.repo, ref: listing.ref, commit: listing.commit, apps: dirs },
+    });
+    let ok = 0;
+    for (const r of res.results) {
+      const t = tiles.get(listing.commit + r.dir);
+      selected.delete(r.dir);
+      if (r.ok) ok++;
+      if (!t) continue;
+      t.scan?.remove();
+      t.state = r.ok ? 'added' : 'failed';
+      t.matrix.setPixels(r.ok ? scenes.added() : scenes.failed());
+      if (!r.ok) { t.sub.textContent = r.error; t.sub.title = r.error; t.sub.style.color = 'var(--bad)'; }
+      else { t.sub.textContent = 'Added to rotation'; t.sub.style.color = 'var(--ok)'; }
+      byDir.get(r.dir).installed = r.ok;
+      syncTile(byDir.get(r.dir), t);
+    }
+    const failed = res.results.length - ok;
+    toast(`Added ${ok} app${ok === 1 ? '' : 's'}` + (failed ? ` · ${failed} didn’t render` : ''), { bad: failed > 0 && ok === 0 });
+    await loadSources();
+  } catch (e) {
+    toast(e.message, { bad: true, ms: 6000 });
+    for (const d of dirs) {
+      const t = tiles.get(listing.commit + d);
+      if (t) {
+        t.scan?.remove();
+        t.state = 'idle';
+        t.loaded = false;
+        t.preview.hidden = false;
+        t.matrix.setPixels(new Uint8ClampedArray(64 * 32 * 4));
+        syncTile(byDir.get(d), t);
+        if (autoPreview()) loadPreview(byDir.get(d), t);
+      }
+    }
+  } finally {
+    fill.remove();
+    busy(btn, false);
+    renderSelection();
+  }
+});
+
+// --- uploads
+
+const drop = $('#drop');
+drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); uploadFiles([...e.dataTransfer.files]); });
+$('#file').addEventListener('change', (e) => { uploadFiles([...e.target.files]); e.target.value = ''; });
+
+async function uploadFiles(files) {
+  const star = files.find((f) => f.name.toLowerCase().endsWith('.star'));
+  const config = files.find((f) => f.name.toLowerCase().endsWith('.json'));
+  if (!star) { toast('Choose a .star file', { bad: true }); replay(drop, 'shake'); return; }
+  const form = new FormData();
+  form.append('star', star);
+  if (config) form.append('config', config);
+  const text = $('#drop-text');
+  text.textContent = `Testing ${star.name}…`;
+  drop.classList.add('busy');
+  try {
+    const res = await api('/api/uploads', { method: 'POST', body: form });
+    toast(h('span', {}, `Added ${res.name} · `, h('a', { href: '/app.html?id=' + encodeURIComponent(res.id), text: 'open it' })));
+    replay(drop, 'pop');
+    await loadSources();
+  } catch (e) {
+    toast(e.message, { bad: true, ms: 7000 });
+    replay(drop, 'shake');
+  } finally {
+    text.textContent = 'Drop a .star file, or browse';
+    drop.classList.remove('busy');
+  }
+}
+
+init().catch((e) => toast(e.message, { bad: true }));

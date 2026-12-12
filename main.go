@@ -22,7 +22,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	srv, err := NewServer(dir, PixletRenderer{Bin: env("PIXLET_BIN", "pixlet"), Timeout: timeout})
+	opts := []Option{WithRenderTimeout(timeout)}
+	if dataDir := env("DATA_DIR", "data"); dataDir != "off" {
+		if store, err := OpenStore(dataDir); err != nil {
+			slog.Warn("data directory unavailable: saving config and adding apps are disabled", "dir", dataDir, "err", err)
+		} else {
+			opts = append(opts, WithStore(store), WithGitHub(NewGitHub(os.Getenv("GITHUB_TOKEN"))))
+		}
+	}
+
+	srv, err := NewServer(dir, PixletRenderer{Bin: env("PIXLET_BIN", "pixlet"), Timeout: timeout}, opts...)
 	if err != nil {
 		slog.Error("starting", "err", err)
 		os.Exit(1)
@@ -35,8 +44,8 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux.Handle("/api/", srv.Routes(auth))
-	if info, err := os.Stat("public"); err == nil && info.IsDir() {
-		mux.Handle("/", http.FileServer(http.Dir("public")))
+	if info, err := os.Stat(publicDir); err == nil && info.IsDir() {
+		mux.Handle("/", dashboardHeaders(http.FileServer(http.Dir(publicDir))))
 	}
 
 	httpSrv := &http.Server{
@@ -67,4 +76,22 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+const publicDir = "public"
+
+// dashboardCSP keeps the dashboard to its own scripts. Fonts come from Google
+// Fonts, and Add apps shows screenshots straight from GitHub.
+const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+	"font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://raw.githubusercontent.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+func dashboardHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", dashboardCSP)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
 }

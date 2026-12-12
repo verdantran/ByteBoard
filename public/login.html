@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in · ByteBoard</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0A0A0B">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="module" src="/assets/login.js"></script>
+</head>
+<body>
+<div class="page" style="display: flex; flex-direction: column; align-items: center; gap: 48px">
+
+<header class="top" style="width: 100%; max-width: 1240px">
+  <a class="wordmark" href="/">ByteBoard</a>
+  <a class="back" href="/">View without signing in</a>
+</header>
+
+<div style="width: 100%; max-width: 440px; position: relative">
+  <div class="glow" id="glow" style="inset: -4% 0 40%; filter: blur(60px)" aria-hidden="true"></div>
+  <form id="form" class="card" style="position: relative; padding: 16px 16px 28px; border-radius: 24px; box-shadow: 0 40px 80px -30px rgba(0,0,0,.8)">
+    <div class="bezel" style="padding: 10px; border-radius: 14px; box-shadow: none">
+      <div class="matrix" id="lock" role="img" aria-label="Locked"></div>
+    </div>
+    <div style="padding: 0 12px; display: flex; flex-direction: column; gap: 6px">
+      <h1 style="font-size: 28px">Sign in to make changes</h1>
+      <p class="muted" style="margin: 0; font-size: 14px">Viewing is open. Adding apps, rescanning and editing config need the admin password.</p>
+    </div>
+    <div class="field" style="padding: 0 12px">
+      <label for="pw">Admin password</label>
+      <input class="input" id="pw" type="password" autocomplete="current-password" required aria-describedby="msg" style="height: 48px; font-size: 16px">
+      <span id="msg" role="alert" style="font-size: 13px; min-height: 18px"></span>
+    </div>
+    <label class="remember" for="remember">
+      <input type="checkbox" id="remember">
+      <span style="display: flex; flex-direction: column; gap: 2px">
+        <span>Remember me</span>
+        <span class="faint" style="font-size: 12px">Stay signed in on this device for 30 days. Leave it off on shared devices.</span>
+      </span>
+    </label>
+    <div style="padding: 0 12px">
+      <button class="btn primary" id="submit" type="submit" style="width: 100%; height: 48px; font-size: 15px"><span class="label">Sign in</span></button>
+    </div>
+  </form>
+</div>
+
+</div>
+</body>
+</html>

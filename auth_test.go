@@ -106,7 +106,7 @@ func TestSessionExpires(t *testing.T) {
 	a := NewAuth(testPassword)
 	now := time.Now()
 	a.now = func() time.Time { return now }
-	token, err := a.newSession()
+	token, err := a.newSession(sessionTTL)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,5 +163,41 @@ func TestFailedListHidesConfig(t *testing.T) {
 	body = do(h, "GET", "/api/apps/failed", "", map[string]string{"Authorization": "Bearer " + testPassword}).Body.String()
 	if !strings.Contains(body, "s3cret") {
 		t.Fatalf("authenticated failed list missing config: %s", body)
+	}
+}
+
+func TestRememberMe(t *testing.T) {
+	h := authServer(t, testPassword)
+	for _, c := range []struct {
+		body    string
+		maxAge  int
+		session time.Duration
+	}{
+		{`{"password":"` + testPassword + `","remember":true}`, int(sessionTTL.Seconds()), sessionTTL},
+		{`{"password":"` + testPassword + `"}`, 0, shortTTL},
+	} {
+		rec := do(h, "POST", "/api/login", c.body, nil)
+		cookies := rec.Result().Cookies()
+		if rec.Code != http.StatusOK || len(cookies) != 1 {
+			t.Fatalf("login %s: %d, %d cookies", c.body, rec.Code, len(cookies))
+		}
+		if cookies[0].MaxAge != c.maxAge {
+			t.Errorf("login %s: cookie MaxAge = %d, want %d", c.body, cookies[0].MaxAge, c.maxAge)
+		}
+	}
+}
+
+func TestShortSessionExpires(t *testing.T) {
+	a := NewAuth(testPassword)
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	token, _ := a.newSession(shortTTL)
+	now = now.Add(shortTTL - time.Minute)
+	if !a.validSession(token) {
+		t.Fatal("short session expired early")
+	}
+	now = now.Add(2 * time.Minute)
+	if a.validSession(token) {
+		t.Fatal("short session outlived its 12 hours")
 	}
 }

@@ -6,39 +6,103 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
 	"sync"
+	"time"
 )
 
-var errNoModules = errors.New("no star modules available to run")
+var (
+	errNoModules = errors.New("no star modules available to run")
+	errNotFound  = errors.New("no app with that id")
+)
+
+const previewTTL = time.Minute
+
+// Frame is the most recent image sent to the matrix.
+type Frame struct {
+	Module Module
+	Image  []byte
+	At     time.Time
+	Took   time.Duration
+}
+
+type cachedImage struct {
+	img []byte
+	at  time.Time
+}
 
 // Server rotates through the discovered modules, rendering one per request.
 type Server struct {
-	dir      string
-	renderer Renderer
+	dir           string
+	renderer      Renderer
+	store         *Store  // nil: installing apps and saving config are unavailable
+	github        *GitHub // nil: installing from GitHub is unavailable
+	renderTimeout time.Duration
 
-	renderMu sync.Mutex // one render at a time keeps the rotation in order
+	renderMu sync.Mutex // one rotation render at a time keeps the rotation in order
 
 	mu         sync.Mutex
 	modules    []Module
 	failed     []FailedModule
 	index      int
 	generation int // bumped on rescan, so a render that straddles one is discarded
+	current    *Frame
+	previews   map[string]cachedImage // module ID -> recent preview
+	repoPrev   map[string]cachedImage // commit/dir -> preview of an app not yet installed
+	manifests  map[string]manifestView
+	schemas    map[string]json.RawMessage
+	trees      map[string]treeListing // repository listings per commit
+
+	previewSem chan struct{} // limits concurrent preview renders
+	installMu  sync.Mutex    // one install, update, upload or removal at a time
 
 	auth *Auth
 }
 
-func NewServer(dir string, r Renderer) (*Server, error) {
-	s := &Server{dir: dir, renderer: r}
+type Option func(*Server)
+
+func WithStore(st *Store) Option               { return func(s *Server) { s.store = st } }
+func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.github = g } }
+func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
+
+func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
+	s := &Server{
+		dir:        dir,
+		renderer:   r,
+		previews:   map[string]cachedImage{},
+		repoPrev:   map[string]cachedImage{},
+		schemas:    map[string]json.RawMessage{},
+		trees:      map[string]treeListing{},
+		manifests:  map[string]manifestView{},
+		previewSem: make(chan struct{}, 2),
+		auth:       NewAuth(""),
+	}
+	for _, o := range opts {
+		o(s)
+	}
 	if err := s.Rescan(); err != nil {
 		return nil, err
 	}
 	return s, nil
 }
 
+func (s *Server) roots() []ModuleRoot {
+	roots := []ModuleRoot{{Label: "local", Dir: s.dir, Source: "local"}}
+	if s.store != nil {
+		roots = append(roots, s.store.Roots()...)
+	}
+	return roots
+}
+
 // Rescan rediscovers modules and clears the failed list.
 func (s *Server) Rescan() error {
-	modules, err := FindModules(s.dir)
+	var overrides map[string]json.RawMessage
+	if s.store != nil {
+		var err error
+		if overrides, err = s.store.Overrides(); err != nil {
+			slog.Error("reading saved config", "err", err)
+		}
+	}
+	modules, err := FindModulesIn(s.roots(), overrides)
 	if err != nil {
 		return err
 	}
@@ -48,8 +112,16 @@ func (s *Server) Rescan() error {
 	s.failed = nil
 	s.index = 0
 	s.generation++
+	s.previews = map[string]cachedImage{}
+	s.schemas = map[string]json.RawMessage{}
 	slog.Info("star_modules scanned", "dir", s.dir, "modules", len(modules))
 	return nil
+}
+
+func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, error) {
+	start := time.Now()
+	img, err := s.renderer.Render(ctx, m)
+	return img, time.Since(start), err
 }
 
 // RenderNext renders the next module in the rotation. A module that fails is
@@ -71,7 +143,7 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 		m, idx, gen := s.modules[s.index], s.index, s.generation
 		s.mu.Unlock()
 
-		img, err := s.renderer.Render(ctx, m)
+		img, took, err := s.render(ctx, m)
 
 		// The caller went away: not the module's fault, so don't mark it failed.
 		if ctx.Err() != nil {
@@ -86,16 +158,112 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 		}
 		if err == nil {
 			s.index = (idx + 1) % len(s.modules)
+			s.setCurrent(m, img, took)
 			s.mu.Unlock()
 			return m, img, nil
 		}
-
-		slog.Warn("module failed, removing from rotation", "module", m.StarFilePath, "err", err)
-		s.modules = append(s.modules[:idx:idx], s.modules[idx+1:]...)
-		s.failed = append(s.failed, FailedModule{Module: m, Error: err.Error()})
-		// s.index now points at the module after the failed one.
+		s.failLocked(idx, m, err)
 		s.mu.Unlock()
 	}
+}
+
+// failLocked moves the module at idx to the failed list. s.index then points
+// at the module after it. Caller holds s.mu.
+func (s *Server) failLocked(idx int, m Module, err error) {
+	slog.Warn("module failed, removing from rotation", "module", m.ID, "err", err)
+	s.modules = append(s.modules[:idx:idx], s.modules[idx+1:]...)
+	s.failed = append(s.failed, FailedModule{Module: m, Error: err.Error()})
+	if idx < s.index {
+		s.index--
+	}
+}
+
+// setCurrent records the frame now on the matrix. Caller holds s.mu.
+func (s *Server) setCurrent(m Module, img []byte, took time.Duration) {
+	s.current = &Frame{Module: m, Image: img, At: time.Now(), Took: took}
+	s.previews[m.ID] = cachedImage{img: img, at: time.Now()}
+}
+
+// Show renders one app now and makes it the current frame; the rotation
+// carries on from the app after it.
+func (s *Server) Show(ctx context.Context, id string) (Module, error) {
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
+
+	m, _, gen, ok := s.lookup(id)
+	if !ok {
+		return Module{}, errNotFound
+	}
+	img, took, err := s.render(ctx, m)
+	if ctx.Err() != nil {
+		return Module{}, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexOf(id)
+	if gen != s.generation || idx < 0 {
+		return Module{}, errors.New("the app list changed while rendering; try again")
+	}
+	if err != nil {
+		s.failLocked(idx, m, err)
+		return Module{}, err
+	}
+	s.index = (idx + 1) % len(s.modules)
+	s.setCurrent(m, img, took)
+	return m, nil
+}
+
+func (s *Server) indexOf(id string) int {
+	for i, m := range s.modules {
+		if m.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// lookup finds a module in the rotation or the failed list.
+func (s *Server) lookup(id string) (m Module, inRotation bool, gen int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.indexOf(id); i >= 0 {
+		return s.modules[i], true, s.generation, true
+	}
+	for _, f := range s.failed {
+		if f.Module.ID == id {
+			return f.Module, false, s.generation, true
+		}
+	}
+	return Module{}, false, s.generation, false
+}
+
+// Preview renders one app without touching the rotation. Results for the
+// saved config are cached briefly, since every dashboard tile asks for one.
+func (s *Server) Preview(ctx context.Context, m Module, useCache bool) ([]byte, error) {
+	if useCache {
+		s.mu.Lock()
+		c, ok := s.previews[m.ID]
+		s.mu.Unlock()
+		if ok && time.Since(c.at) < previewTTL {
+			return c.img, nil
+		}
+	}
+	select {
+	case s.previewSem <- struct{}{}:
+		defer func() { <-s.previewSem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	img, _, err := s.render(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	if useCache {
+		s.mu.Lock()
+		s.previews[m.ID] = cachedImage{img: img, at: time.Now()}
+		s.mu.Unlock()
+	}
+	return img, nil
 }
 
 // Routes registers the API. Reads are open, so the display can poll without
@@ -105,100 +273,37 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 func (s *Server) Routes(auth *Auth) http.Handler {
 	s.auth = auth
 	mux := http.NewServeMux()
+
+	// The matrix and anyone viewing.
 	mux.HandleFunc("GET /api/apps/execute", s.handleExecute)
+	mux.HandleFunc("GET /api/apps/current", s.handleCurrent)
 	mux.HandleFunc("GET /api/apps", s.handleApps)
 	mux.HandleFunc("GET /api/apps/failed", s.handleFailed)
-	mux.HandleFunc("GET /api/apps/{name}/schema", s.handleSchema)
-	mux.HandleFunc("POST /api/apps/{name}/config", auth.Require(s.handleConfig))
+	mux.HandleFunc("GET /api/apps/preview", s.handlePreview)
+	mux.HandleFunc("GET /api/apps/schema", s.handleSchema)
+	mux.HandleFunc("GET /api/status", s.handleStatus)
+
+	// Admin.
+	mux.HandleFunc("POST /api/apps/preview", auth.Require(s.handlePreviewWithConfig))
+	mux.HandleFunc("POST /api/apps/skip", auth.Require(s.handleSkip))
+	mux.HandleFunc("POST /api/apps/show", auth.Require(s.handleShow))
+	mux.HandleFunc("GET /api/apps/config", auth.Require(s.handleGetConfig))
+	mux.HandleFunc("PUT /api/apps/config", auth.Require(s.handlePutConfig))
+	mux.HandleFunc("DELETE /api/apps", auth.Require(s.handleRemove))
 	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
+	mux.HandleFunc("GET /api/sources", auth.Require(s.handleSources))
+	mux.HandleFunc("POST /api/sources/browse", auth.Require(s.handleBrowse))
+	mux.HandleFunc("GET /api/sources/preview", auth.Require(s.handleRepoPreview))
+	mux.HandleFunc("GET /api/sources/manifest", auth.Require(s.handleRepoManifest))
+	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))
+	mux.HandleFunc("POST /api/sources/update", auth.Require(s.handleUpdate))
+	mux.HandleFunc("POST /api/uploads", auth.Require(s.handleUpload))
+
+	// Sign-in.
 	mux.HandleFunc("POST /api/login", auth.handleLogin)
 	mux.HandleFunc("POST /api/logout", auth.handleLogout)
 	mux.HandleFunc("GET /api/session", auth.handleSession)
 	return http.NewCrossOriginProtection().Handler(mux)
-}
-
-func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
-	m, img, err := s.RenderNext(r.Context())
-	switch {
-	case errors.Is(err, errNoModules):
-		slog.Warn(err.Error())
-		w.WriteHeader(http.StatusNoContent)
-		return
-	case r.Context().Err() != nil:
-		return // client disconnected
-	case err != nil:
-		slog.Error("executing star file", "err", err)
-		http.Error(w, "Error executing starlark file.", http.StatusInternalServerError)
-		return
-	}
-
-	w.Header().Set("Content-Type", "image/webp")
-	w.Header().Set("Content-Length", strconv.Itoa(len(img)))
-	w.Header().Set("X-Star-Module", m.StarFilePath)
-	w.Write(img)
-}
-
-// appView is a module as the API returns it. Config values can hold API keys,
-// so they are only included for authenticated requests.
-type appView struct {
-	StarFilePath string          `json:"starFilePath"`
-	Config       json.RawMessage `json:"config"`
-	HasConfig    bool            `json:"hasConfig"`
-}
-
-type failedView struct {
-	Module appView `json:"module"`
-	Error  string  `json:"error"`
-}
-
-func (s *Server) view(m Module, showConfig bool) appView {
-	v := appView{StarFilePath: m.StarFilePath, HasConfig: m.Config != nil}
-	if showConfig {
-		v.Config = m.Config
-	}
-	return v
-}
-
-func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
-	show := s.auth.Authenticated(r)
-	s.mu.Lock()
-	out := make([]appView, 0, len(s.modules))
-	for _, m := range s.modules {
-		out = append(out, s.view(m, show))
-	}
-	s.mu.Unlock()
-	writeJSON(w, out)
-}
-
-func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
-	show := s.auth.Authenticated(r)
-	s.mu.Lock()
-	out := make([]failedView, 0, len(s.failed))
-	for _, f := range s.failed {
-		out = append(out, failedView{Module: s.view(f.Module, show), Error: f.Error})
-	}
-	s.mu.Unlock()
-	writeJSON(w, out)
-}
-
-// handleSchema is a placeholder, as in the Node version.
-func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]string{"foo": "bar"})
-}
-
-// handleConfig is a placeholder, as in the Node version: it accepts and
-// ignores the posted config.
-func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusOK)
-}
-
-func (s *Server) handleRescan(w http.ResponseWriter, r *http.Request) {
-	if err := s.Rescan(); err != nil {
-		slog.Error("rescan failed", "err", err)
-		http.Error(w, "Error scanning star modules.", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusOK)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
