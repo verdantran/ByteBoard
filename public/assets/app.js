@@ -35,7 +35,7 @@ async function load() {
     $('#render').hidden = true;
     return;
   }
-  document.title = app.name + ' · PixelBoard';
+  document.title = app.name + ' · ByteBoard';
   $('#name').textContent = app.name;
   $('#path').textContent = app.id;
   const where = { local: 'star_modules', github: 'from GitHub', upload: 'uploaded' }[app.source] || app.source;
