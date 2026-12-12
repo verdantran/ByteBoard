@@ -6,7 +6,6 @@ RUN go mod download
 COPY *.go ./
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/matrix-api .
 
-# pixlet release binaries are statically linked, so they run on distroless.
 RUN case "${TARGETARCH}" in \
         amd64|arm64) ;; \
         *) echo "Unsupported arch: ${TARGETARCH}" && exit 1 ;; \
@@ -14,7 +13,8 @@ RUN case "${TARGETARCH}" in \
     curl -fsSL "https://github.com/tidbyt/pixlet/releases/download/v0.29.1/pixlet_0.29.1_linux_${TARGETARCH}.tar.gz" \
       | tar -xz -C /out pixlet
 
-FROM gcr.io/distroless/static-debian12:nonroot
+# distroless/base (not static): the arm64 pixlet release is dynamically linked against glibc.
+FROM gcr.io/distroless/base-debian12:nonroot
 WORKDIR /usr/src/app
 COPY --from=build /out/pixlet /usr/local/bin/pixlet
 COPY --from=build /out/matrix-api /usr/local/bin/matrix-api
