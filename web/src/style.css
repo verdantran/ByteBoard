@@ -135,6 +135,8 @@ html[data-auth="guest"][data-install="1"] [data-nav="install"] { display: inline
   padding: clamp(.5rem, 2vh, 1.5rem) var(--gutter) clamp(4rem, 10vh, 7rem);
   display: flex; flex-direction: column; gap: clamp(4.5rem, 12vh, 8rem);
 }
+/* The first section sits closer to the hero than the sections sit to each other: about half the page gap. */
+.hero + .section { margin-top: clamp(-4rem, -6vh, -2.25rem); }
 .page.tight { gap: clamp(2.5rem, 6vh, 3.5rem); padding-top: clamp(2rem, 7vh, 4.5rem); }
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.5rem; }
 .page-head > div { display: flex; flex-direction: column; gap: 1.1rem; }
@@ -206,10 +208,9 @@ body:not(.gated) .page > :nth-child(n+5) { animation-delay: .28s; }
 .hero-foot { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); align-items: end; gap: clamp(1.5rem, 4vw, 4rem); }
 .hero-now { display: flex; flex-direction: column; align-items: flex-start; gap: .9rem; min-width: 0; }
 .hero-side { justify-self: end; width: min(100%, 24rem); display: flex; flex-direction: column; gap: 1.25rem; }
-.chips { display: flex; flex-wrap: wrap; gap: .4rem; min-height: 1.75rem; }
 .chip { font-family: var(--mono); font-size: .75rem; line-height: 1.4; color: #c9c9d2; padding: .3rem .6rem; border-radius: .5rem; background: var(--glass); border: 1px solid var(--line); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; margin-top: .25rem; font-size: .8125rem; color: var(--faint); }
-.status > span { display: inline-flex; align-items: center; gap: .5rem; }
+.now-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem 1.25rem; }
+.status { display: inline-flex; align-items: center; gap: .5rem; font-size: .8125rem; color: var(--faint); }
 
 .message { display: flex; flex-direction: column; gap: .75rem; }
 .message > label { font-size: .875rem; color: var(--mist); }
@@ -319,6 +320,12 @@ a.failed-tile:hover .matrix { transform: none; box-shadow: none; border-color: v
 .field-id { font-family: var(--mono); font-size: .75rem; font-weight: 400; color: var(--faint); }
 .input { height: 2.75rem; padding: 0 .9rem; border: 1px solid var(--line); border-radius: .75rem; background: var(--sunken); color: var(--haze); font-size: .9375rem; width: 100%; transition: border-color .2s, background .2s; }
 .input::placeholder { color: var(--faint); }
+/* Fields shrink with their container. Safari on a phone sizes a time field itself and ignores width: 100%,
+   which pushed it past the edge of its card; without the native appearance it takes the width it is given. */
+.input { min-width: 0; max-width: 100%; }
+input[type="time"].input { -webkit-appearance: none; appearance: none; display: block; width: 100%; line-height: calc(2.75rem - 2px); }
+input[type="time"].input::-webkit-date-and-time-value { text-align: left; margin: 0; }
+input[type="time"].input::-webkit-datetime-edit { padding: 0; }
 .input:hover { border-color: var(--line-strong); }
 .input:focus-visible { outline: 2px solid var(--film); outline-offset: 2px; border-radius: .75rem; }
 .input.mono { font-size: .875rem; }
@@ -536,7 +543,6 @@ html.leaving .page, html.leaving .mark, html.leaving footer { opacity: 0; transf
   .hero-display { width: calc(100% + var(--gutter)); margin: 0 calc(var(--gutter) * -.5); }
   .bezel { padding: .45rem; border-radius: 1.1rem; }
   .matrix { border-radius: .6rem; }
-  .status { margin-left: 0; width: 100%; }
   .playlist { grid-template-columns: minmax(0, 1fr); padding: 1.1rem; }
 
   /* The capsule becomes a dock within thumb's reach. */

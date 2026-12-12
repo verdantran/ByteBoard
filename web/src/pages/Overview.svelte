@@ -46,7 +46,6 @@
   const running = $derived(status?.schedule.active ?? []);
   const activePlaylist = $derived(playlists.playlists.find((p) => p.id === playlists.active) || null);
   const names = $derived(new Map(apps.map((a) => [a.id, a.name])));
-  const port = location.port || (location.protocol === 'https:' ? 443 : 80);
 
   // The apps a routine plays: its own, or its playlist's.
   const routineApps = (r) => (r.playlist ? playlists.playlists.find((p) => p.id === r.playlist)?.apps ?? [] : r.apps ?? []);
@@ -86,19 +85,10 @@
     return on ? `Now showing · ${on}` : activePlaylist ? `Now showing · ${activePlaylist.name}` : 'Now showing';
   });
   const nowName = $derived(!online ? 'Offline' : !status ? '…' : cur ? cur.name : status.inRotation ? 'Waiting' : 'No apps yet');
-  const nowPath = $derived(!online ? 'Can’t reach the server. This page will reconnect automatically.' : !status ? '' : cur
-    ? (cur.source === 'builtin' ? 'Message from dashboard · normal rotation resumes next' : cur.id)
+  // A line under the name only when there's something to explain; an app playing normally needs none.
+  const nowNote = $derived(!online ? 'Can’t reach the server. This page will reconnect automatically.' : !status ? '' : cur
+    ? (cur.source === 'builtin' ? 'Message from dashboard · normal rotation resumes next' : '')
     : status.inRotation ? 'Waiting for the matrix to fetch its first app.' : 'Use Add apps, or place .star files in star_modules.');
-
-  // The config the app on the matrix is running with.
-  const chips = $derived.by(() => {
-    if (!cur || cur.source === 'builtin') return null;
-    const full = apps.find((a) => a.id === cur.id) || cur;
-    if (Array.isArray(full.config) && full.config.length) {
-      return { list: full.config.map((e) => { const v = typeof e.value === 'string' ? e.value : JSON.stringify(e.value); return { id: e.id, v }; }) };
-    }
-    return { note: full.hasConfig ? (admin ? 'Custom settings' : 'Sign in to view settings') : 'Default settings' };
-  });
 
   const brightText = $derived.by(() => {
     const s = status?.schedule;
@@ -275,20 +265,12 @@
 
   <div class="hero-foot">
     <div class="hero-now">
-      <span class="kicker"><span class="sq"></span><span>{kicker}</span></span>
+      <div class="now-row">
+        <span class="kicker"><span class="sq"></span><span>{kicker}</span></span>
+        {#if status}<span class="status" title="Current matrix brightness">{@html SUN}{brightText}</span>{/if}
+      </div>
       {#key nowName}<h1 class="resolve">{nowName}</h1>{/key}
-      <span class="mono muted path">{nowPath}</span>
-      <div class="chips">
-        {#if chips?.list}
-          {#each chips.list as c (c.id)}<span class="chip" title="{c.id}={c.v}">{c.id}={c.v.length > 40 ? c.v.slice(0, 40) + '…' : c.v}</span>{/each}
-        {:else if chips}
-          <span class="faint" style="font-size: 13px; padding: 6px 0">{chips.note}</span>
-        {/if}
-      </div>
-      <div class="status">
-        <span><span class="dot-live" class:off={!online}></span><span>{!status && online ? 'Connecting…' : !online ? 'Offline' : `Online · :${port}` + (auth.enabled ? '' : ' · read-only')}</span></span>
-        {#if status}<span title="Current matrix brightness">{@html SUN}{brightText}</span>{/if}
-      </div>
+      {#if nowNote}<span class="muted path">{nowNote}</span>{/if}
     </div>
     <div class="hero-side">
       {#if admin && status.canSaveConfig}

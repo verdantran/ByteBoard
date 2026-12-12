@@ -264,10 +264,11 @@
 <section class="card" aria-labelledby="devices-title">
   <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap">
     <span class="stack" style="gap: .25rem"><h2 id="devices-title">Devices</h2><span class="hint" style="max-width: 60ch">Pair a matrix to connect over HTTPS with its own token and get instant updates. Removing a device revokes its access right away.</span></span>
-    <form class="row" style="gap: .5rem; flex-wrap: nowrap; align-items: center" novalidate onsubmit={pair}>
-      <input class="input" placeholder="Device name, e.g. Kitchen" maxlength="40" aria-label="New device name" style="width: 13.75rem; border-radius: 99px"
+    <!-- The name field gives way on a narrow screen, so the button stays inside the card. -->
+    <form class="row" style="gap: .5rem; flex-wrap: nowrap; align-items: center; min-width: 0; max-width: 100%" novalidate onsubmit={pair}>
+      <input class="input" placeholder="Device name, e.g. Kitchen" maxlength="40" aria-label="New device name" style="flex: 1 1 13.75rem; width: auto; min-width: 0; border-radius: 99px"
         bind:value={pairName} bind:this={pairInput}>
-      <button class="btn primary" class:busy={pairing} type="submit" disabled={pairing || !!tls?.error}><span class="label">{pairing ? 'Pairing…' : 'Pair device'}</span></button>
+      <button class="btn primary" style="flex: none" class:busy={pairing} type="submit" disabled={pairing || !!tls?.error}><span class="label">{pairing ? 'Pairing…' : 'Pair device'}</span></button>
     </form>
   </div>
   <div class="stack" style="gap: .5rem">
@@ -276,12 +277,12 @@
         <span style="display: flex; align-items: center; gap: 12px; min-width: 0">
           <span class="dot-live" class:off={!d.online} aria-hidden="true"></span>
           <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
-            <strong>{d.name}</strong>
+            <strong style="overflow-wrap: anywhere">{d.name}</strong>
             <span class="muted" style="font-size: 13px">{deviceState(d)}</span>
-            {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px">{deviceMeta(d)}</span>{/if}
+            {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
           </span>
         </span>
-        <button class="btn small danger" type="button" onclick={() => removeDevice(d)}>Remove</button>
+        <button class="btn small danger" type="button" style="flex: none" onclick={() => removeDevice(d)}>Remove</button>
       </div>
     {:else}
       {#if devices}<span class="muted" style="font-size: 14px">No paired devices yet. Unpaired matrices can still connect over plain HTTP.</span>{/if}
@@ -312,7 +313,7 @@
       <label for="token-value">Device token (paste when prompted)</label>
       <div class="row" style="gap: .5rem; flex-wrap: nowrap">
         <input class="input mono" id="token-value" readonly value={paired?.token ?? ''} bind:this={tokenInput}>
-        <button class="btn" type="button" onclick={copyToken}>Copy</button>
+        <button class="btn" type="button" style="flex: none" onclick={copyToken}>Copy</button>
       </div>
       <span class="hint">This token is only shown once. If you lose it, remove the device and pair it again.</span>
     </div>
