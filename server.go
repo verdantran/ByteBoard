@@ -24,6 +24,8 @@ type Server struct {
 	failed     []FailedModule
 	index      int
 	generation int // bumped on rescan, so a render that straddles one is discarded
+
+	auth *Auth
 }
 
 func NewServer(dir string, r Renderer) (*Server, error) {
@@ -96,15 +98,23 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 	}
 }
 
-func (s *Server) Routes() http.Handler {
+// Routes registers the API. Reads are open, so the display can poll without
+// credentials; anything that changes state needs auth. Non-browser clients
+// are unaffected by the cross-origin check, which only rejects state-changing
+// requests a browser sends from another site.
+func (s *Server) Routes(auth *Auth) http.Handler {
+	s.auth = auth
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/apps/execute", s.handleExecute)
 	mux.HandleFunc("GET /api/apps", s.handleApps)
 	mux.HandleFunc("GET /api/apps/failed", s.handleFailed)
 	mux.HandleFunc("GET /api/apps/{name}/schema", s.handleSchema)
-	mux.HandleFunc("POST /api/apps/{name}/config", s.handleConfig)
-	mux.HandleFunc("GET /api/rescan", s.handleRescan)
-	return mux
+	mux.HandleFunc("POST /api/apps/{name}/config", auth.Require(s.handleConfig))
+	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
+	mux.HandleFunc("POST /api/login", auth.handleLogin)
+	mux.HandleFunc("POST /api/logout", auth.handleLogout)
+	mux.HandleFunc("GET /api/session", auth.handleSession)
+	return http.NewCrossOriginProtection().Handler(mux)
 }
 
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
@@ -128,18 +138,47 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	w.Write(img)
 }
 
+// appView is a module as the API returns it. Config values can hold API keys,
+// so they are only included for authenticated requests.
+type appView struct {
+	StarFilePath string          `json:"starFilePath"`
+	Config       json.RawMessage `json:"config"`
+	HasConfig    bool            `json:"hasConfig"`
+}
+
+type failedView struct {
+	Module appView `json:"module"`
+	Error  string  `json:"error"`
+}
+
+func (s *Server) view(m Module, showConfig bool) appView {
+	v := appView{StarFilePath: m.StarFilePath, HasConfig: m.Config != nil}
+	if showConfig {
+		v.Config = m.Config
+	}
+	return v
+}
+
 func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
+	show := s.auth.Authenticated(r)
 	s.mu.Lock()
-	modules := append([]Module{}, s.modules...)
+	out := make([]appView, 0, len(s.modules))
+	for _, m := range s.modules {
+		out = append(out, s.view(m, show))
+	}
 	s.mu.Unlock()
-	writeJSON(w, modules)
+	writeJSON(w, out)
 }
 
 func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
+	show := s.auth.Authenticated(r)
 	s.mu.Lock()
-	failed := append([]FailedModule{}, s.failed...)
+	out := make([]failedView, 0, len(s.failed))
+	for _, f := range s.failed {
+		out = append(out, failedView{Module: s.view(f.Module, show), Error: f.Error})
+	}
 	s.mu.Unlock()
-	writeJSON(w, failed)
+	writeJSON(w, out)
 }
 
 // handleSchema is a placeholder, as in the Node version.
