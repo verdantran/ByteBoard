@@ -2,61 +2,68 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>App · ByteBoard</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#0A0A0B">
+<meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..500&display=swap">
 <link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/boot.js"></script>
 <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-<div class="page">
-<div class="wrap" style="gap: 48px">
 
 <header class="top">
-  <div class="top-left">
-    <a class="wordmark" href="/">ByteBoard</a>
-    <a class="back" href="/" id="back"></a>
-  </div>
+  <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
+  <nav aria-label="Primary">
+    <a href="/">Overview</a>
+    <a href="/add.html" data-nav="install">Add apps</a>
+    <a href="/routines.html" data-nav="admin">Routines</a>
+    <a href="/settings.html" data-nav="admin">Settings</a>
+    <button type="button" id="signout" data-nav="admin">Sign out</button>
+    <a href="/login.html" class="pill" id="signin" data-nav="guest">Sign in</a>
+  </nav>
 </header>
 
-<section class="split" style="gap: 48px">
-  <div class="main" style="flex-basis: 560px; display: flex; flex-direction: column; gap: 28px">
-    <div style="display: flex; flex-direction: column; gap: 10px">
-      <span class="kicker" style="color: var(--text-3)" id="kicker">App</span>
-      <h1 class="big" id="name">…</h1>
-      <span class="mono muted" id="path" style="font-size: 14px; overflow-wrap: anywhere"></span>
+<main class="page tight">
+
+<section class="split">
+  <div class="main stack" style="flex-basis: 35rem; gap: 2rem">
+    <div class="stack" style="gap: .9rem; align-items: flex-start">
+      <span class="kicker" style="color: var(--text-2)" id="kicker">App</span>
+      <h1 id="name">…</h1>
+      <span class="mono muted path" id="path"></span>
     </div>
-    <div style="position: relative">
-      <div class="glow" aria-hidden="true"></div>
-      <div class="bezel" style="padding: 12px; border-radius: 20px"><div class="matrix glowing" id="preview" role="img" aria-label="Preview"></div></div>
+    <div class="display">
+      <div class="glow" data-ambient aria-hidden="true"></div>
+      <div class="bezel morph"><div class="matrix glowing" id="preview" role="img" aria-label="Preview"></div></div>
     </div>
     <div class="actions">
       <button class="btn" id="render" type="button"><span class="label">Render preview</span></button>
-      <button class="btn" id="show" type="button" hidden><span class="label">Show on matrix now</span></button>
-      <a class="btn" id="code" target="_blank" rel="noopener noreferrer" hidden><span class="label">View code on GitHub</span></a>
-      <button class="btn danger" id="remove" type="button" hidden><span class="label">Remove app</span></button>
+      <button class="btn primary" id="show" type="button" hidden><span class="label">Show on matrix now</span></button>
+      <a class="btn ghost" id="code" target="_blank" rel="noopener noreferrer" hidden><span class="label">View code on GitHub</span></a>
+      <button class="btn ghost danger" id="remove" type="button" hidden><span class="label">Remove app</span></button>
     </div>
     <div class="notice" id="failed" hidden></div>
   </div>
 
-  <div class="side" style="flex-basis: 400px">
+  <div class="side" style="flex-basis: 25rem">
     <form class="card" id="config" novalidate>
-      <div style="display: flex; flex-direction: column; gap: 6px">
+      <div class="stack" style="gap: .4rem">
         <h2>Config</h2>
-        <p class="muted" style="margin: 0; font-size: 14px" id="config-intro">Loading settings…</p>
+        <p class="muted" style="font-size: .875rem" id="config-intro">Loading settings…</p>
       </div>
-      <div id="fields" style="display: flex; flex-direction: column; gap: 22px"></div>
-      <div id="config-footer" style="border-top: 1px solid var(--line); padding-top: 20px; display: flex; flex-direction: column; gap: 14px" hidden>
-        <div style="display: flex; gap: 8px">
+      <div id="fields" class="stack" style="gap: 1.4rem"></div>
+      <div id="config-footer" class="stack" style="border-top: 1px solid var(--line); padding-top: 1.25rem; gap: .9rem" hidden>
+        <div style="display: flex; gap: .5rem">
           <button class="btn ghost" id="discard" type="button" style="flex: 1">Discard</button>
           <button class="btn primary" id="save" type="submit" style="flex: 1"><span class="label">Save config</span></button>
         </div>
-        <span style="display: flex; justify-content: space-between; gap: 12px; font-size: 12px">
+        <span style="display: flex; justify-content: space-between; gap: .75rem; font-size: .75rem">
           <span class="mono faint">Saved in the data folder</span>
           <span id="dirty" style="font-weight: 600; color: var(--accent)" hidden>Unsaved changes</span>
         </span>
@@ -65,7 +72,6 @@
   </div>
 </section>
 
-</div>
-</div>
+</main>
 </body>
 </html>

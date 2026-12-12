@@ -1,5 +1,6 @@
 import { api, $, h, toast, busy, setLabel, replay, loginURL, icons, whenVisible, limiter } from './common.js';
 import { Matrix, scenes } from './led.js';
+import { setNav } from './shell.js';
 
 const PAGE = 24;
 const queue = limiter(2); // previews fetch from GitHub and render, so go gently
@@ -12,10 +13,9 @@ let shown = PAGE;
 const selected = new Set();
 const tiles = new Map();  // dir -> { el, matrix, box, state }
 
-$('#back').innerHTML = icons.back + 'Overview';
-
 async function init() {
   const s = await api('/api/status');
+  setNav(s.auth, s.canInstall);
   if (!s.auth.enabled || !s.auth.authenticated) {
     location.replace(s.auth.enabled ? loginURL() : '/');
     return;
@@ -222,7 +222,7 @@ function tileFor(a) {
   let t = tiles.get(listing.commit + a.dir);
   if (t) { syncTile(a, t); return t; }
   const m = h('div.matrix');
-  const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4A4A52; transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
+  const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid rgba(255, 255, 255, .3); transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
   const sub = h('span.tile-path', { text: a.dir });
   const desc = h('span.tile-desc');
   const traits = h('span.traits', { hidden: true });
@@ -300,11 +300,11 @@ function syncTile(a, t) {
   const on = selected.has(a.dir);
   t.select.setAttribute('aria-pressed', String(on));
   t.select.disabled = t.state === 'installed' || t.state === 'added' || t.state === 'testing';
-  t.el.style.borderColor = t.state === 'added' || t.state === 'installed' ? '#1F5C43' : t.state === 'failed' ? '#5C2420' : on ? 'var(--accent)' : '';
-  t.el.style.boxShadow = on ? '0 0 0 4px rgba(255, 176, 32, .13)' : '';
+  t.el.style.borderColor = t.state === 'added' || t.state === 'installed' ? 'rgba(143, 227, 200, .45)' : t.state === 'failed' ? 'rgba(255, 122, 144, .45)' : on ? 'var(--accent)' : '';
+  t.el.style.boxShadow = on ? '0 0 0 4px rgba(255, 184, 102, .14)' : '';
   t.box.style.background = on ? 'var(--accent)' : 'transparent';
-  t.box.style.borderColor = on ? 'var(--accent)' : '#4A4A52';
-  t.box.innerHTML = on ? icons.check.replace('currentColor', '#0A0A0B').replace('width="16" height="16"', 'width="12" height="12"') : '';
+  t.box.style.borderColor = on ? 'var(--accent)' : 'rgba(255, 255, 255, .3)';
+  t.box.innerHTML = on ? icons.check.replace('currentColor', '#000').replace('width="16" height="16"', 'width="12" height="12"') : '';
   if (t.state !== 'idle' && t.state !== 'installed') t.preview.hidden = true;
   if (t.state === 'installed') t.sub.textContent = 'Installed';
 }

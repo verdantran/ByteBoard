@@ -1,5 +1,6 @@
 import { api, $, h, toast, busy, replay, loginURL, icons } from './common.js';
 import { DAYS, daysLabel, fmtDayTime } from './schedule.js';
+import { setNav } from './shell.js';
 
 let routines = [];
 let playlists = [];  // from /api/playlists
@@ -8,11 +9,11 @@ let status = null;
 let editing = null;  // routine being edited, or null for a new one
 const dlg = $('#editor');
 
-$('#back').innerHTML = icons.back + 'Overview';
 $('#new').innerHTML = icons.plus + '<span class="label">New routine</span>';
 
 async function init() {
   status = await api('/api/status');
+  setNav(status.auth, status.canInstall);
   if (!status.auth.enabled || !status.auth.authenticated) {
     location.replace(status.auth.enabled ? loginURL() : '/');
     return;
@@ -70,7 +71,7 @@ function render() {
     const ids = routineApps(r);
     const missing = ids.filter((id) => !appName(id)).length;
     const pl = playlistOf(r);
-    return h('div.card.routine' + (r.enabled ? '' : '.off') + (active.has(r.id) ? '.running' : ''), { style: `animation: rise .35s ${n * 60}ms cubic-bezier(.2, 1.3, .4, 1) both` },
+    return h('div.card.routine' + (r.enabled ? '' : '.off') + (active.has(r.id) ? '.running' : ''), { style: `animation: rise .5s ${n * 60}ms var(--ease) both` },
       h('div', { style: 'display: flex; justify-content: space-between; align-items: flex-start; gap: 12px' },
         h('div', { style: 'display: flex; flex-direction: column; gap: 6px; min-width: 0' },
           active.has(r.id) ? h('span.tag', { text: 'Running now' }) : null,

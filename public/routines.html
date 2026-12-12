@@ -2,32 +2,39 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Routines · ByteBoard</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#0A0A0B">
+<meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..500&display=swap">
 <link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/boot.js"></script>
 <script type="module" src="/assets/routines.js"></script>
 </head>
 <body class="gated">
-<div class="page">
-<div class="wrap" style="gap: 40px">
 
 <header class="top">
-  <div class="top-left">
-    <a class="wordmark" href="/">ByteBoard</a>
-    <a class="back" href="/" id="back"></a>
-  </div>
+  <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
+  <nav aria-label="Primary">
+    <a href="/">Overview</a>
+    <a href="/add.html" data-nav="install">Add apps</a>
+    <a href="/routines.html" data-nav="admin" aria-current="page">Routines</a>
+    <a href="/settings.html" data-nav="admin">Settings</a>
+    <button type="button" id="signout" data-nav="admin">Sign out</button>
+    <a href="/login.html" class="pill" id="signin" data-nav="guest">Sign in</a>
+  </nav>
 </header>
 
-<div class="row" style="justify-content: space-between; align-items: flex-end">
-  <div style="display: flex; flex-direction: column; gap: 10px">
-    <h1 class="big">Routines</h1>
-    <p class="muted" style="margin: 0; font-size: 16px; max-width: 62ch">Show chosen apps, or a playlist, at chosen times, like tube status and train times on weekday mornings. While a routine runs, the matrix shows only its apps.</p>
+<main class="page tight">
+
+<div class="page-head">
+  <div>
+    <h1>Routines</h1>
+    <p class="lede">Show chosen apps, or a playlist, at chosen times, like tube status and train times on weekday mornings. While a routine runs, the matrix shows only its apps.</p>
   </div>
   <button class="btn primary" id="new" type="button"></button>
 </div>
@@ -38,6 +45,8 @@
 </div>
 
 <div class="grid wide" id="list"></div>
+
+</main>
 
 <dialog id="editor" aria-labelledby="editor-title" class="wide-dialog">
   <form id="form" method="dialog" novalidate>
@@ -56,8 +65,8 @@
       </div>
     </fieldset>
     <div class="row">
-      <div class="field grow" style="flex-basis: 120px"><label for="start">From</label><input class="input" id="start" type="time" value="05:00" required></div>
-      <div class="field grow" style="flex-basis: 120px"><label for="end">Until</label><input class="input" id="end" type="time" value="06:00" required></div>
+      <div class="field grow" style="flex-basis: 7.5rem"><label for="start">From</label><input class="input" id="start" type="time" value="05:00" required></div>
+      <div class="field grow" style="flex-basis: 7.5rem"><label for="end">Until</label><input class="input" id="end" type="time" value="06:00" required></div>
     </div>
     <span class="hint" id="overnight" hidden>Runs past midnight, finishing the next morning.</span>
     <fieldset class="field">
@@ -67,25 +76,23 @@
         <button type="button" data-mode="playlist" aria-pressed="false">Use a playlist</button>
       </div>
       <div class="app-picks" id="apps"></div>
-      <div id="playlist-field" hidden style="display: flex; flex-direction: column; gap: 6px">
+      <div id="playlist-field" hidden class="stack" style="gap: .4rem">
         <select class="input" id="playlist" aria-label="Playlist"></select>
         <span class="hint" id="playlist-hint">Plays whatever is in the playlist, including later changes to it.</span>
       </div>
     </fieldset>
-    <label class="check"><span style="display: flex; flex-direction: column; gap: 2px">Only show these apps during the routine<span class="hint" style="font-weight: 400">Keeps them out of the normal rotation the rest of the time.</span></span><input type="checkbox" id="hide"></label>
-    <label class="check"><span style="display: flex; flex-direction: column; gap: 2px">Set brightness while it runs<span class="hint" style="font-weight: 400">Overrides normal brightness and quiet hours.</span></span><input type="checkbox" id="use-brightness"></label>
+    <label class="check"><span class="stack" style="gap: 2px">Only show these apps during the routine<span class="hint" style="font-weight: 400">Keeps them out of the normal rotation the rest of the time.</span></span><input type="checkbox" id="hide"></label>
+    <label class="check"><span class="stack" style="gap: 2px">Set brightness while it runs<span class="hint" style="font-weight: 400">Overrides normal brightness and quiet hours.</span></span><input type="checkbox" id="use-brightness"></label>
     <div class="field" id="brightness-field" hidden>
       <label for="brightness">Brightness <span class="mono" id="brightness-value"></span></label>
       <input type="range" class="slider" id="brightness" min="0" max="100" step="1" value="30">
     </div>
-    <span id="error" role="alert" class="error-text" style="font-family: var(--sans); font-size: 13px"></span>
-    <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+    <span id="error" role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem"></span>
+    <div class="dialog-actions">
       <button class="btn ghost" type="button" id="cancel">Cancel</button>
       <button class="btn primary" type="submit" id="save" value="save"><span class="label">Save routine</span></button>
     </div>
   </form>
 </dialog>
-</div>
-</div>
 </body>
 </html>

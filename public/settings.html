@@ -2,31 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Settings · ByteBoard</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#0A0A0B">
+<meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..500&display=swap">
 <link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/boot.js"></script>
 <script type="module" src="/assets/settings.js"></script>
 </head>
 <body class="gated">
-<div class="page">
-<div class="wrap" style="gap: 40px">
 
 <header class="top">
-  <div class="top-left">
-    <a class="wordmark" href="/">ByteBoard</a>
-    <a class="back" href="/" id="back"></a>
-  </div>
+  <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
+  <nav aria-label="Primary">
+    <a href="/">Overview</a>
+    <a href="/add.html" data-nav="install">Add apps</a>
+    <a href="/routines.html" data-nav="admin">Routines</a>
+    <a href="/settings.html" data-nav="admin" aria-current="page">Settings</a>
+    <button type="button" id="signout" data-nav="admin">Sign out</button>
+    <a href="/login.html" class="pill" id="signin" data-nav="guest">Sign in</a>
+  </nav>
 </header>
 
-<div style="display: flex; flex-direction: column; gap: 10px">
-  <h1 class="big">Settings</h1>
-  <p class="muted" style="margin: 0; font-size: 16px; max-width: 60ch">Brightness, quiet hours and how the matrix plays apps. A paired matrix picks up changes within a second or two; older firmware within about ten seconds.</p>
+<main class="page tight">
+
+<div class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="lede">Brightness, quiet hours and how the matrix plays apps. A paired matrix picks up changes within a second or two; older firmware within about ten seconds.</p>
+  </div>
 </div>
 
 <div class="notice" id="unavailable" hidden>
@@ -34,12 +43,12 @@
 </div>
 
 <form class="split" id="form" novalidate>
-  <div class="main" style="display: flex; flex-direction: column; gap: 20px">
+  <div class="main stack">
     <div class="card">
       <h2>Brightness</h2>
-      <div style="position: relative">
-        <div class="glow" id="glow" aria-hidden="true"></div>
-        <div class="bezel" style="padding: 12px; border-radius: 20px"><div class="matrix glowing dimmable" id="preview" role="img" aria-label="Brightness preview"></div></div>
+      <div class="display">
+        <div class="glow" id="glow" data-ambient aria-hidden="true"></div>
+        <div class="bezel morph"><div class="matrix glowing dimmable" id="preview" role="img" aria-label="Brightness preview"></div></div>
       </div>
       <div class="field">
         <label for="brightness">Normal brightness <span class="mono" id="brightness-value"></span></label>
@@ -49,11 +58,11 @@
     </div>
 
     <div class="card">
-      <label class="check" style="min-height: 0"><span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0">Quiet hours</h2><span class="hint" style="font-weight: 400">Dim the matrix overnight, every day.</span></span><input type="checkbox" id="quiet"></label>
-      <div id="quiet-fields" style="display: flex; flex-direction: column; gap: 20px">
+      <label class="check" style="min-height: 0"><span class="stack" style="gap: .25rem"><h2>Quiet hours</h2><span class="hint" style="font-weight: 400">Dim the matrix overnight, every day.</span></span><input type="checkbox" id="quiet"></label>
+      <div id="quiet-fields" class="stack">
         <div class="row">
-          <div class="field grow" style="flex-basis: 120px"><label for="quiet-start">From</label><input class="input" id="quiet-start" type="time" required></div>
-          <div class="field grow" style="flex-basis: 120px"><label for="quiet-end">Until</label><input class="input" id="quiet-end" type="time" required></div>
+          <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-start">From</label><input class="input" id="quiet-start" type="time" required></div>
+          <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-end">Until</label><input class="input" id="quiet-end" type="time" required></div>
         </div>
         <div class="field">
           <label for="quiet-brightness">Brightness during quiet hours <span class="mono" id="quiet-value"></span></label>
@@ -64,21 +73,21 @@
     </div>
 
     <div class="card">
-      <span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0">Playback</h2><span class="hint">Used by paired matrices on firmware with the device channel.</span></span>
-      <div class="row">
-        <div class="field grow" style="flex-basis: 160px">
+      <span class="stack" style="gap: .25rem"><h2>Playback</h2><span class="hint">Used by paired matrices on firmware with the device channel.</span></span>
+      <div class="row" style="align-items: flex-start">
+        <div class="field grow" style="flex-basis: 10rem">
           <label for="dwell">Time per app (seconds)</label>
           <input class="input mono" id="dwell" type="number" min="3" max="600" step="1" required>
           <span class="hint">An animation always plays through at least once.</span>
         </div>
-        <div class="field grow" style="flex-basis: 160px">
+        <div class="field grow" style="flex-basis: 10rem">
           <label for="max-hold">Longest first loop (seconds)</label>
           <input class="input mono" id="max-hold" type="number" min="10" max="900" step="1" required>
           <span class="hint">Cuts off a very long animation.</span>
         </div>
       </div>
       <div class="row">
-        <div class="field grow" style="flex-basis: 160px">
+        <div class="field grow" style="flex-basis: 10rem">
           <label for="transition">Transition</label>
           <select class="input" id="transition">
             <option value="random">Random</option>
@@ -89,7 +98,7 @@
             <option value="none">None</option>
           </select>
         </div>
-        <div class="field grow" style="flex-basis: 160px">
+        <div class="field grow" style="flex-basis: 10rem">
           <label for="transition-ms">Transition length (ms)</label>
           <input class="input mono" id="transition-ms" type="number" min="0" max="3000" step="50" required>
         </div>
@@ -109,17 +118,17 @@
     </div>
   </div>
 
-  <div class="side">
+  <div class="side" style="position: sticky; top: 1.5rem">
     <div class="card tight">
-      <h3>Now</h3>
-      <div style="display: flex; flex-direction: column; gap: 4px">
-        <span class="mono" style="font-size: 28px; font-weight: 500" id="clock">--:--</span>
-        <span class="muted" style="font-size: 13px" id="zone"></span>
+      <span class="hint">Now</span>
+      <div class="stack" style="gap: .5rem">
+        <span class="clock" id="clock">--:--</span>
+        <span class="muted" style="font-size: .8125rem" id="zone"></span>
       </div>
-      <span class="muted" style="font-size: 14px" id="state"></span>
-      <span class="faint" style="font-size: 12px">Routines and quiet hours use the server’s time zone. Set <span class="mono">TZ</span>, e.g. <span class="mono">TZ=Europe/London</span>, if it’s wrong.</span>
+      <span class="muted" style="font-size: .875rem" id="state"></span>
+      <span class="hint" style="font-size: .75rem">Routines and quiet hours use the server’s time zone. Set <span class="mono">TZ</span>, e.g. <span class="mono">TZ=Europe/London</span>, if it’s wrong.</span>
     </div>
-    <div style="display: flex; gap: 8px">
+    <div style="display: flex; gap: .5rem">
       <button class="btn ghost" type="button" id="discard" style="flex: 1">Discard</button>
       <button class="btn primary" type="submit" id="save" style="flex: 1"><span class="label">Save settings</span></button>
     </div>
@@ -127,34 +136,34 @@
 </form>
 
 <section class="card" id="devices-card" aria-labelledby="devices-title">
-  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap">
-    <span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0" id="devices-title">Devices</h2><span class="hint" style="max-width: 60ch">Each matrix gets its own token and talks to the server over HTTPS, checking it against the certificate below. Removing a device revokes its token.</span></span>
-    <form id="pair-form" class="row" style="gap: 8px; flex-wrap: nowrap" novalidate>
-      <input class="input" id="pair-name" placeholder="Name, e.g. Kitchen" maxlength="40" aria-label="New device name" style="width: 220px">
+  <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap">
+    <span class="stack" style="gap: .25rem"><h2 id="devices-title">Devices</h2><span class="hint" style="max-width: 60ch">Each matrix gets its own token and talks to the server over HTTPS, checking it against the certificate below. Removing a device revokes its token.</span></span>
+    <form id="pair-form" class="row" style="gap: .5rem; flex-wrap: nowrap; align-items: center" novalidate>
+      <input class="input" id="pair-name" placeholder="Name, e.g. Kitchen" maxlength="40" aria-label="New device name" style="width: 13.75rem; border-radius: 99px">
       <button class="btn primary" type="submit" id="pair"><span class="label">Pair a device</span></button>
     </form>
   </div>
-  <div id="device-list" style="display: flex; flex-direction: column; gap: 8px"></div>
-  <div class="notice info" id="tls-info" style="flex-direction: column; gap: 6px"></div>
+  <div id="device-list" class="stack" style="gap: .5rem"></div>
+  <div class="notice info" id="tls-info" style="flex-direction: column; gap: .4rem"></div>
 </section>
-</div>
-</div>
+
+</main>
 
 <dialog id="token-dialog" aria-labelledby="token-title">
   <form method="dialog">
-    <h2 id="token-title" style="margin: 0">Pair <span id="token-device"></span></h2>
-    <p class="muted" style="margin: 0; font-size: 14px">Plug the matrix in over USB and run this from the firmware folder. It shows the server’s certificate fingerprint: check it matches the one below before you accept.</p>
-    <pre class="chip" id="token-cmd" style="white-space: pre-wrap; word-break: break-all; margin: 0; padding: 12px"></pre>
+    <h2 id="token-title">Pair <span id="token-device"></span></h2>
+    <p class="muted">Plug the matrix in over USB and run this from the firmware folder. It shows the server’s certificate fingerprint: check it matches the one below before you accept.</p>
+    <pre class="chip" id="token-cmd" style="white-space: pre-wrap; word-break: break-all; margin: 0; padding: .75rem"></pre>
     <div class="field">
       <label for="token-value">Device token, paste it when asked</label>
-      <div class="row" style="gap: 8px; flex-wrap: nowrap">
+      <div class="row" style="gap: .5rem; flex-wrap: nowrap">
         <input class="input mono" id="token-value" readonly>
         <button class="btn" type="button" id="token-copy">Copy</button>
       </div>
       <span class="hint">Shown only now. If you lose it, remove the device and pair it again.</span>
     </div>
     <span class="hint">Certificate fingerprint (SHA-256): <span class="mono" id="token-fp" style="word-break: break-all"></span></span>
-    <div style="display: flex; gap: 8px; justify-content: flex-end">
+    <div class="dialog-actions">
       <button class="btn primary" value="close">Done</button>
     </div>
   </form>

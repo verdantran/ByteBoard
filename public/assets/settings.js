@@ -1,13 +1,12 @@
-import { api, $, h, toast, busy, replay, loginURL, icons, fmtAgo } from './common.js';
+import { api, $, h, toast, busy, replay, loginURL, fmtAgo } from './common.js';
 import { Matrix, scenes } from './led.js';
 import { applyBrightness } from './schedule.js';
+import { setNav } from './shell.js';
 
 const preview = new Matrix($('#preview'));
 let saved = null;
 let status = null;
 let previewing = null; // which slider the preview is showing: 'normal' or 'quiet'
-
-$('#back').innerHTML = icons.back + 'Overview';
 
 function values() {
   return {
@@ -77,6 +76,7 @@ function renderClock() {
 
 async function init() {
   status = await api('/api/status');
+  setNav(status.auth, status.canInstall);
   if (!status.auth.enabled || !status.auth.authenticated) {
     location.replace(status.auth.enabled ? loginURL() : '/');
     return;
@@ -154,7 +154,7 @@ async function loadDevices() {
       try { await api('/api/devices/' + encodeURIComponent(d.id), { method: 'DELETE' }); toast(`Removed ${d.name}`); loadDevices(); }
       catch (err) { toast(err.message, { bad: true }); }
     });
-    box.append(h('div.row', { style: 'align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--sunken)' },
+    box.append(h('div.row', { style: 'align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 1rem; background: var(--sunken)' },
       h('span', { style: 'display: flex; align-items: center; gap: 12px; min-width: 0' },
         h('span.dot-live' + (d.online ? '' : '.off'), { 'aria-hidden': 'true' }),
         h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0' },

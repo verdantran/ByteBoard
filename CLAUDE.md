@@ -28,8 +28,8 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   refresh those files from the matching versions.
 - **New dependencies:** if you add a Go module, bundled binary, font, image or vendored code, check its licence first,
   add it to the "Third-party software" table, and include its licence or notice file if it requires one. Avoid
-  copyleft (GPL/AGPL) code in the image without asking the user. The dashboard currently loads Geist, Geist Mono and
-  Silkscreen (all SIL OFL) from Google Fonts; if they are ever self-hosted, ship their OFL licence files alongside.
+  copyleft (GPL/AGPL) code in the image without asking the user. The dashboard currently loads Geist and Geist Mono
+  (both SIL OFL) from Google Fonts; if they are ever self-hosted, ship their OFL licence files alongside.
 - **Code copied from Tidbyt repos** must keep its Apache 2.0 header and copyright line, and gain a note that it was modified.
 - **Previews run code:** a preview executes the app on the server, so on Add apps, previews of apps that aren't installed
   stay click-to-run. Running them automatically needs the per-browser opt-in, which shows the risks first. Don't

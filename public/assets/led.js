@@ -86,6 +86,19 @@ export function scene(items) {
   return buf;
 }
 
+// textDots(s) gives the lit dots of s in the 5x7 font as [x, y] pairs, and how
+// many columns it spans. The header strip on the overview is drawn from it.
+export function textDots(s) {
+  const dots = [];
+  let x = 0;
+  for (const ch of s) {
+    const g = glyph('5', ch);
+    g.forEach((row, y) => { for (let i = 0; i < row.length; i++) if (row[i] === '#') dots.push([x + i, y]); });
+    x += g[0].length + 1;
+  }
+  return { dots, width: Math.max(0, x - 1) };
+}
+
 export const ACCENT = '#FFB020';
 
 export const scenes = {
@@ -361,6 +374,7 @@ export class Matrix {
     // The scanline boot: rows appear top to bottom in 16 steps.
     const rows = this.boot >= 1 ? H : Math.floor(Math.floor(this.boot * 16) / 16 * H);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let sr = 0, sg = 0, sb = 0;
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < W; x++) {
         const i = (y * W + x) * 4;
@@ -368,12 +382,18 @@ export class Matrix {
         if (a < 32) continue;
         const rr = data[i], gg = data[i + 1], bb = data[i + 2];
         if (rr + gg + bb < 24) continue; // black is an unlit LED
+        sr += rr; sg += gg; sb += bb;
         ctx.fillStyle = `rgb(${rr},${gg},${bb})`;
         ctx.beginPath();
         ctx.arc((x + 0.5) * cw, (y + 0.5) * ch, r, 0, Math.PI * 2);
         ctx.fill();
       }
     }
+    // The overall colour of what's lit, at full strength, for the glow behind
+    // the matrix (shell.js reads it). Rounded so small changes don't churn.
+    const k = 255 / Math.max(sr, sg, sb, 1), q = (v) => Math.round(v * k / 16) * 16;
+    const light = sr + sg + sb > 2000 ? `rgb(${Math.min(255, q(sr))}, ${Math.min(255, q(sg))}, ${Math.min(255, q(sb))})` : '';
+    if (light !== this.light) this.el.dataset.light = this.light = light;
   }
 
   flash() {

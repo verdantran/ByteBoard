@@ -1,5 +1,6 @@
 import { api, $, replay, busy, safeNext } from './common.js';
 import { Matrix, scenes } from './led.js';
+import { setNav } from './shell.js';
 
 const lock = new Matrix($('#lock'));
 const form = $('#form');
@@ -18,6 +19,7 @@ async function init() {
   $('#remember').checked = localStorage.getItem('byteboard.remember') === 'on';
   try {
     const s = await api('/api/session');
+    setNav(s);
     if (!s.enabled) {
       show('off');
       msg.textContent = 'Sign-in is switched off. Set ADMIN_PASSWORD on the server to enable it.';
@@ -48,6 +50,7 @@ form.addEventListener('submit', async (e) => {
     localStorage.setItem('byteboard.remember', remember ? 'on' : 'off');
     await api('/api/login', { method: 'POST', json: { password: pw.value, remember } });
     show('open');
+    setNav({ enabled: true, authenticated: true });
     msg.textContent = remember ? 'Signed in for 30 days on this device.' : 'Signed in until you close the browser.';
     msg.style.color = 'var(--ok)';
     btn.classList.add('ok');

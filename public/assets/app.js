@@ -1,5 +1,6 @@
 import { api, $, h, toast, busy, setLabel, replay, loginURL, icons, retryText } from './common.js';
 import { Matrix, scenes } from './led.js';
+import { setNav } from './shell.js';
 
 const id = new URLSearchParams(location.search).get('id') || '';
 const preview = new Matrix($('#preview'));
@@ -10,8 +11,6 @@ let saved = {};       // id -> value as saved
 let values = {};      // id -> value being edited
 let previewTimer = 0;
 let previewSeq = 0;
-
-$('#back').innerHTML = icons.back + 'All apps';
 
 function entries(v) {
   return fields.filter((f) => v[f.id] !== undefined && v[f.id] !== '').map((f) => ({ id: f.id, value: v[f.id] }));
@@ -24,6 +23,7 @@ function isDirty() {
 async function load() {
   const [st, list, failed] = await Promise.all([api('/api/status'), api('/api/apps'), api('/api/apps/failed')]);
   status = st;
+  setNav(st.auth, st.canInstall);
   const idx = list.findIndex((a) => a.id === id);
   const f = failed.find((x) => x.module.id === id);
   app = idx >= 0 ? list[idx] : f?.module;
@@ -169,7 +169,7 @@ function fieldEl(f) {
       return h('div.field', {}, label(f, fid), sel, desc);
     }
     case 'color': {
-      const input = h('input', { id: fid, type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#ffffff', style: 'width: 64px; height: 44px; padding: 4px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--sunken)', oninput: (e) => change(f.id, e.target.value) });
+      const input = h('input', { id: fid, type: 'color', value: /^#[0-9a-f]{6}$/i.test(val) ? val : '#ffffff', style: 'width: 4rem; height: 2.75rem; padding: 4px; border-radius: .75rem; border: 1px solid var(--line); background: var(--sunken)', oninput: (e) => change(f.id, e.target.value) });
       return h('div.field', {}, label(f, fid), input, desc);
     }
     case 'datetime': {

@@ -2,70 +2,75 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ByteBoard</title>
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<meta name="theme-color" content="#0A0A0B">
+<meta name="theme-color" content="#000000">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&family=Geist+Mono:wght@400..500&display=swap">
 <link rel="stylesheet" href="/assets/style.css">
+<script src="/assets/boot.js"></script>
 <script type="module" src="/assets/overview.js"></script>
 </head>
 <body>
-<div class="page">
-<div class="wrap">
 
 <header class="top">
-  <div class="top-left">
-    <a class="wordmark" href="/">ByteBoard</a>
-    <span class="pill"><span class="dot-live" id="live"></span><span id="live-text">Connecting…</span></span>
-    <span class="pill" id="bright" hidden></span>
-  </div>
-  <div class="actions">
-    <a class="btn" id="add" href="/add.html" hidden></a>
-    <button class="btn" id="rescan" type="button" hidden></button>
-    <button class="btn primary" id="skip" type="button" hidden></button>
-    <a class="btn ghost" id="routines" href="/routines.html" hidden>Routines</a>
-    <a class="btn ghost" id="settings" href="/settings.html" hidden>Settings</a>
-    <a class="btn ghost" id="signin" href="/login.html" hidden>Sign in</a>
-    <button class="btn ghost" id="signout" type="button" hidden>Sign out</button>
-  </div>
+  <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
+  <nav aria-label="Primary">
+    <a href="/" aria-current="page">Overview</a>
+    <a href="/add.html" data-nav="install">Add apps</a>
+    <a href="/routines.html" data-nav="admin">Routines</a>
+    <a href="/settings.html" data-nav="admin">Settings</a>
+    <button type="button" id="signout" data-nav="admin">Sign out</button>
+    <a href="/login.html" class="pill" id="signin" data-nav="guest">Sign in</a>
+  </nav>
 </header>
+
+<main class="page">
 
 <section class="hero" aria-label="Now showing">
   <div class="hero-display">
-    <div class="glow" aria-hidden="true"></div>
-    <div class="bezel"><div class="matrix glowing" id="hero" role="img" aria-label="The matrix display"></div></div>
+    <div class="glow" data-ambient aria-hidden="true"></div>
+    <div class="bezel morph"><div class="matrix glowing" id="hero" role="img" aria-label="The matrix display"></div></div>
   </div>
-  <div class="hero-side">
-    <div style="display: flex; flex-direction: column; gap: 10px">
+
+  <div class="hero-foot">
+    <div class="hero-now">
       <span class="kicker"><span class="sq"></span><span id="kicker">Now showing</span></span>
       <h1 id="now-name">…</h1>
-      <span class="mono muted" id="now-path" style="font-size: 14px; overflow-wrap: anywhere"></span>
+      <span class="mono muted path" id="now-path"></span>
+      <div class="chips" id="chips"></div>
     </div>
-    <div class="chips" id="chips"></div>
-    <div class="stats">
-      <div class="stat"><b id="stat-rotation">–</b><span>in rotation</span></div>
-      <div class="stat bad"><b id="stat-failed">–</b><span>failed</span></div>
-      <div class="stat"><b id="stat-render">–</b><span id="stat-render-label">last render</span></div>
+    <div class="hero-side">
+      <form class="message" id="message" hidden autocomplete="off">
+        <label for="message-text">Send a message to the matrix</label>
+        <div class="message-row">
+          <input class="input" id="message-text" maxlength="200" placeholder="Dinner’s ready!" required>
+          <button class="btn primary" type="submit" id="message-send"><span class="label">Send</span></button>
+        </div>
+        <div class="swatches" id="swatches" role="radiogroup" aria-label="Message colour"></div>
+      </form>
     </div>
-    <form class="message" id="message" hidden autocomplete="off">
-      <label for="message-text" class="kicker">Send a message</label>
-      <div class="message-row">
-        <input class="input" id="message-text" maxlength="200" placeholder="Dinner’s ready!" required>
-        <button class="btn primary" type="submit" id="message-send"><span class="label">Send</span></button>
-      </div>
-      <div class="swatches" id="swatches" role="radiogroup" aria-label="Message colour"></div>
-    </form>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><b id="stat-rotation">–</b><span>in rotation</span></div>
+    <div class="stat"><b id="stat-failed">–</b><span>failed</span></div>
+    <div class="stat"><b id="stat-render">–</b><span id="stat-render-label">last render</span></div>
+    <div class="status">
+      <span class="pill"><span class="dot-live" id="live"></span><span id="live-text">Connecting…</span></span>
+      <span class="pill" id="bright" hidden></span>
+    </div>
   </div>
 </section>
 
 <section class="section" id="playlists-section" hidden>
   <div class="section-head">
     <h2>Playlist</h2>
-    <span class="faint" style="font-size: 13px" id="playlist-note">Choose which apps the matrix plays</span>
+    <span class="note" id="playlist-note">Choose which apps the matrix plays</span>
   </div>
   <div class="playlist-bar" id="playlist-bar"></div>
 </section>
@@ -73,7 +78,11 @@
 <section class="section">
   <div class="section-head">
     <h2>Rotation</h2>
-    <span class="faint" style="font-size: 13px">One app per request to /api/apps/execute</span>
+    <div class="actions">
+      <button class="btn ghost" id="rescan" type="button" hidden></button>
+      <a class="btn" id="add" href="/add.html" data-nav="install"></a>
+      <button class="btn primary" id="skip" type="button" hidden></button>
+    </div>
   </div>
   <div class="grid" id="rotation"></div>
 </section>
@@ -81,18 +90,18 @@
 <section class="section" id="failed-section" hidden>
   <div class="section-head">
     <h2>Failed <span style="color: var(--bad)" id="failed-count"></span></h2>
-    <span class="faint" style="font-size: 13px">Taken out of rotation · retried automatically</span>
+    <span class="note">Taken out of rotation · retried automatically</span>
   </div>
   <div class="grid wide" id="failed"></div>
 </section>
 
-<footer class="faint" style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; font-size: 12px; border-top: 1px solid #1F1F23; padding-top: 20px">
-  <span>matrix-api · 64 × 32 · WebP</span>
+</main>
+
+<div class="mark" aria-hidden="true"></div>
+<footer>
+  <span>ByteBoard · 64 × 32 · one app per request to <span class="mono">/api/apps/execute</span></span>
   <span id="render-limit"></span>
 </footer>
-
-</div>
-</div>
 
 <dialog id="pl-editor" aria-labelledby="pl-title" class="wide-dialog">
   <form id="pl-form" method="dialog" novalidate>
@@ -105,10 +114,10 @@
       <legend>Apps <span class="field-id" id="pl-count"></span></legend>
       <div class="app-picks" id="pl-apps"></div>
     </fieldset>
-    <span id="pl-error" role="alert" class="error-text" style="font-family: var(--sans); font-size: 13px"></span>
-    <div style="display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap">
+    <span id="pl-error" role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem"></span>
+    <div class="dialog-actions" style="justify-content: space-between">
       <button class="btn ghost danger" type="button" id="pl-delete" hidden>Delete playlist</button>
-      <span style="display: flex; gap: 8px; margin-left: auto">
+      <span style="display: flex; gap: .5rem; margin-left: auto">
         <button class="btn ghost" type="button" id="pl-cancel">Cancel</button>
         <button class="btn primary" type="submit" id="pl-save"><span class="label">Save playlist</span></button>
       </span>
