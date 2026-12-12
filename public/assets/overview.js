@@ -1,4 +1,4 @@
-import { api, $, h, toast, busy, replay, loginURL, icons, fmtAgo, whenVisible, limiter, retryText } from './common.js';
+import { api, $, h, toast, busy, replay, loginURL, icons, whenVisible, limiter, retryText } from './common.js';
 import { Matrix, scenes } from './led.js';
 import { applyBrightness, DAYS, daysLabel } from './schedule.js';
 import { setNav } from './shell.js';
@@ -146,19 +146,6 @@ function renderChips(cur) {
   }
 }
 
-function renderStats() {
-  $('#stat-rotation').textContent = status.inRotation;
-  $('#stat-failed').textContent = status.failed;
-  $('#stat-failed').parentElement.classList.toggle('bad', status.failed > 0);
-  if (status.current) {
-    $('#stat-render').textContent = status.renderMs < 1000 ? status.renderMs + 'ms' : (status.renderMs / 1000).toFixed(1) + 's';
-    $('#stat-render-label').textContent = 'render · ' + fmtAgo(status.renderedAt);
-  } else {
-    $('#stat-render').textContent = (status.renderTimeoutMs / 1000) + 's';
-    $('#stat-render-label').textContent = 'render limit';
-  }
-}
-
 // Where an app came from, in words: "Local", "owner/repo" or "Uploaded".
 function sourceText(app) {
   if (app.source === 'github') return app.id.split('/').slice(1, 3).join('/');
@@ -292,11 +279,16 @@ function eligibility() {
 // matrix to its apps; stopping it goes back to the whole library.
 //
 // A playlist's schedule is stored as a routine that plays it (/api/routines).
-const gear = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
-
 // The schedule the dashboard edits for a playlist: the first routine that plays it.
 const scheduleOf = (p) => routines.find((r) => r.playlist === p.id) || null;
 const whenText = (r) => `${daysLabel(r.days)} ${r.start}–${r.end}`;
+
+// When a playlist plays, at a glance: the times, over a dot for each day of the week.
+function whenBadge(r) {
+  return h('div.pl-when', { role: 'img', 'aria-label': `Plays ${whenText(r)}` },
+    h('span.pl-time', { text: `${r.start}–${r.end}` }),
+    h('span.pl-days', {}, DAYS.map(([d, n]) => h('span' + (r.days.includes(d) ? '.on' : ''), { text: n[0] }))));
+}
 
 let plKey = '';
 function renderPlaylists() {
@@ -341,19 +333,16 @@ function playlistRow(p, admin, n) {
   const tag = slot ? `On schedule until ${slot.end}`
     : on ? 'Playing now'
     : chosen ? `Resumes after ${running.map((x) => x.name).join(' and ')}` : '';
-  const settings = h('button.btn.small.ghost.icon', { type: 'button', title: `When ${p.name} plays`, 'aria-label': `When ${p.name} plays`, onclick: () => openSchedule(p) });
-  settings.innerHTML = gear;
   return h('article.playlist' + (on ? '.playing' : ''), { style: `animation-delay: ${Math.min(n, 8) * 60}ms`, 'aria-label': p.name + (on ? ', playing' : '') },
     h('div.pl-head', {},
       h('div.pl-title', {},
         tag ? h('span.tag', { text: tag }) : null,
         h('h3', { text: p.name }),
         h('span.muted', { text: `${count} app${count === 1 ? '' : 's'}` }),
-        sched?.enabled ? h('span.pl-when', { text: whenText(sched) }) : null),
+        sched?.enabled ? whenBadge(sched) : null),
       admin ? h('div.actions', {},
         slot ? null : h('button.btn.small' + (on ? '' : '.primary'), { type: 'button', title: on ? 'Go back to playing your whole library' : `Play only the apps in ${p.name}`, onclick: () => choosePlaylist(on ? '' : p.id, p.name) }, on ? 'Stop playing' : 'Play'),
-        h('button.btn.small.ghost', { type: 'button', onclick: () => openPlaylist(p) }, 'Edit'),
-        settings) : null),
+        h('button.btn.small.ghost', { type: 'button', onclick: () => openPlaylist(p) }, 'Edit')) : null),
     h('div.pl-apps', {}, p.apps.map((id) =>
       h('figure.pl-app', { 'data-app': id }, thumb(id), h('figcaption', { text: names.get(id) || 'Removed app' })))));
 }
@@ -378,10 +367,8 @@ function renderOtherSchedules(admin) {
       } }) : null)));
 }
 
-// --- when a playlist plays
+// --- when a playlist plays: the Schedule part of the playlist editor
 
-const scDlg = $('#sched');
-let scPlaylist = null;
 let scDays = new Set();
 
 function renderScDays() {
@@ -390,74 +377,51 @@ function renderScDays() {
     b.addEventListener('click', () => {
       if (scDays.has(d)) scDays.delete(d); else scDays.add(d);
       renderScDays();
-      $('#sc-error').textContent = '';
+      syncSched();
     });
     return b;
   }));
 }
 
 function syncSched() {
-  const on = $('#sc-on').checked;
-  $('#sc-fields').style.opacity = on ? '1' : '.4';
+  const on = $('#sc-on').checked, start = $('#sc-start').value, end = $('#sc-end').value;
   $('#sc-fields').inert = !on;
-  $('#sc-overnight').hidden = !($('#sc-start').value && $('#sc-end').value && $('#sc-start').value > $('#sc-end').value);
-  $('#sc-brightness-field').hidden = !$('#sc-use-brightness').checked;
+  $('#sc-overnight').classList.toggle('open', !!(start && end && start > end));
+  $('#sc-brightness-field').classList.toggle('open', $('#sc-use-brightness').checked);
   $('#sc-brightness-value').textContent = $('#sc-brightness').value + '%';
-  $('#sc-error').textContent = '';
+  $('#sc-summary').textContent = on && scDays.size && start && end ? whenText({ days: [...scDays], start, end }) : on ? 'On' : 'Off';
+  $('#pl-error').textContent = '';
 }
 
-function openSchedule(p) {
-  scPlaylist = p;
-  const r = scheduleOf(p);
-  $('#sc-title').textContent = `When ${p.name} plays`;
-  $('#sc-intro').textContent = 'You can play it yourself at any time. A schedule plays it for you.';
-  $('#sc-on').checked = r ? r.enabled : true;
+function fillSchedule(p) {
+  const r = p ? scheduleOf(p) : null;
+  $('#sc-on').checked = !!r?.enabled;
   scDays = new Set(r?.days ?? [1, 2, 3, 4, 5]);
   $('#sc-start').value = r?.start ?? '07:00';
   $('#sc-end').value = r?.end ?? '09:00';
   $('#sc-hide').checked = r?.hideOutside ?? false;
   $('#sc-use-brightness').checked = r?.brightness != null;
   $('#sc-brightness').value = r?.brightness ?? status.schedule.brightness;
+  $('#pl-sched').open = false;
   renderScDays();
   syncSched();
-  scDlg.showModal();
 }
 
-$('#sc-form').addEventListener('input', syncSched);
-$('#sc-cancel').addEventListener('click', () => scDlg.close());
-document.querySelectorAll('#sched .presets button').forEach((b) => b.addEventListener('click', () => {
-  scDays = new Set(b.dataset.days.split(',').map(Number));
-  renderScDays();
-}));
-$('#sc-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const p = scPlaylist, r = scheduleOf(p), on = $('#sc-on').checked;
-  if (!on && !r) { scDlg.close(); return; } // nothing was scheduled and nothing is wanted
-  const body = {
-    name: p.name, enabled: on, days: [...scDays], start: $('#sc-start').value, end: $('#sc-end').value,
-    apps: [], playlist: p.id, hideOutside: $('#sc-hide').checked,
+// What the Schedule part asks for, as the routine that plays the playlist.
+function scheduleBody() {
+  return {
+    enabled: $('#sc-on').checked, days: [...scDays], start: $('#sc-start').value, end: $('#sc-end').value,
+    apps: [], hideOutside: $('#sc-hide').checked,
     brightness: $('#sc-use-brightness').checked ? Number($('#sc-brightness').value) : undefined,
   };
-  const problem = !body.days.length ? 'Pick at least one day.' : !body.start || !body.end ? 'Set when it starts and ends.' : '';
-  if (problem) {
-    $('#sc-error').textContent = problem;
-    replay($('#sc-form'), 'shake');
-    return;
-  }
-  const btn = $('#sc-save');
-  busy(btn, true, 'Saving…');
-  try {
-    if (r) await api('/api/routines/' + encodeURIComponent(r.id), { method: 'PUT', json: body });
-    else await api('/api/routines', { method: 'POST', json: body });
-    scDlg.close();
-    toast(on ? `${p.name} plays ${whenText(body)}` : `${p.name} no longer plays on a schedule`);
-    refresh();
-  } catch (err) {
-    $('#sc-error').textContent = err.message;
-  } finally {
-    busy(btn, false);
-  }
-});
+}
+
+$('#pl-sched').addEventListener('input', syncSched);
+document.querySelectorAll('#pl-sched .presets button').forEach((b) => b.addEventListener('click', () => {
+  scDays = new Set(b.dataset.days.split(',').map(Number));
+  renderScDays();
+  syncSched();
+}));
 
 async function choosePlaylist(id, label) {
   if (id === playlists.active) return;
@@ -488,7 +452,7 @@ function renderPlaylistPicks() {
   if (!known.length) {
     $('#pl-apps').replaceChildren(h('span.hint', { text: 'Your library is empty. Add some apps first.' }));
   } else $('#pl-apps').replaceChildren(...known.map(([id, name]) => {
-    const b = h('button.pick-tile', { type: 'button', 'aria-pressed': String(plPicks.has(id)), title: id },
+    const b = h('button.pick-tile', { type: 'button', 'aria-pressed': String(plPicks.has(id)), title: id, 'data-name': name.toLowerCase() },
       thumb(id), h('span.pick-name', {}, h('span.pick-box', { 'aria-hidden': 'true' }), h('span', { text: name })));
     b.addEventListener('click', () => {
       if (plPicks.has(id)) plPicks.delete(id); else plPicks.add(id);
@@ -499,7 +463,22 @@ function renderPlaylistPicks() {
     return b;
   }));
   $('#pl-count').textContent = `${plPicks.size} selected`;
+  filterPicks();
 }
+
+// Narrow the library to names that contain what was typed.
+function filterPicks() {
+  const q = $('#pl-search').value.trim().toLowerCase();
+  let shown = 0;
+  for (const b of document.querySelectorAll('#pl-apps .pick-tile')) {
+    b.hidden = !!q && !b.dataset.name.includes(q);
+    if (!b.hidden) shown++;
+  }
+  $('#pl-none').hidden = shown > 0 || !q;
+}
+$('#pl-search').addEventListener('input', filterPicks);
+// Enter in the search box shouldn't save the playlist.
+$('#pl-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
 
 function openPlaylist(p) {
   plEditing = p;
@@ -507,8 +486,10 @@ function openPlaylist(p) {
   $('#pl-name').value = p?.name ?? '';
   plPicks = new Set(p?.apps ?? []);
   $('#pl-delete').hidden = !p;
-  $('#pl-error').textContent = '';
+  $('#pl-search').value = '';
   renderPlaylistPicks();
+  fillSchedule(p);
+  $('#pl-error').textContent = '';
   plDlg.showModal();
   $('#pl-name').focus();
 }
@@ -518,8 +499,11 @@ $('#pl-name').addEventListener('input', () => { $('#pl-error').textContent = '';
 $('#pl-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const body = { name: $('#pl-name').value.trim(), apps: [...plPicks] };
-  const problem = !body.name ? 'Give the playlist a name.' : !body.apps.length ? 'Pick at least one app.' : '';
+  const sched = scheduleBody();
+  const schedProblem = !sched.enabled ? '' : !sched.days.length ? 'Pick at least one day for the schedule.' : !sched.start || !sched.end ? 'Set when the schedule starts and ends.' : '';
+  const problem = !body.name ? 'Give the playlist a name.' : !body.apps.length ? 'Pick at least one app.' : schedProblem;
   if (problem) {
+    if (problem === schedProblem) $('#pl-sched').open = true;
     $('#pl-error').textContent = problem;
     replay($('#pl-form'), 'shake');
     return;
@@ -530,8 +514,13 @@ $('#pl-form').addEventListener('submit', async (e) => {
     const saved = plEditing
       ? await api('/api/playlists/' + encodeURIComponent(plEditing.id), { method: 'PUT', json: body })
       : await api('/api/playlists', { method: 'POST', json: body });
-    // Its schedules carry its name, so keep them in step.
-    for (const r of routines.filter((x) => x.playlist === saved.id && x.name !== saved.name)) {
+    // Its schedule is a routine that plays it and carries its name. One that
+    // was never set up and isn't wanted is left alone.
+    const [first, ...rest] = routines.filter((x) => x.playlist === saved.id);
+    const json = { ...sched, name: saved.name, playlist: saved.id };
+    if (first) await api('/api/routines/' + encodeURIComponent(first.id), { method: 'PUT', json });
+    else if (sched.enabled) await api('/api/routines', { method: 'POST', json });
+    for (const r of rest.filter((x) => x.name !== saved.name)) {
       await api('/api/routines/' + encodeURIComponent(r.id), { method: 'PUT', json: { ...r, name: saved.name } }).catch(() => {});
     }
     plDlg.close();
@@ -621,7 +610,6 @@ async function refresh() {
     status = st;
     apps = list;
     renderHeader();
-    renderStats();
     $('#message').hidden = !st.auth.authenticated || !st.canSaveConfig;
     renderPlaylists();
     renderRotation();

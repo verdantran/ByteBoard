@@ -49,7 +49,6 @@ function sync() {
   const v = values();
   $('#brightness-value').textContent = label(v.brightness);
   $('#quiet-value').textContent = label(v.quietHours.brightness);
-  $('#quiet-fields').style.opacity = v.quietHours.enabled ? '1' : '.45';
   $('#quiet-fields').inert = !v.quietHours.enabled;
   const pct = previewing === 'quiet' ? v.quietHours.brightness : previewing === 'normal' ? v.brightness : status.schedule.brightness;
   applyBrightness($('#preview'), $('#glow'), pct);

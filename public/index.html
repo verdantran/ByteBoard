@@ -43,6 +43,10 @@
       <h1 id="now-name">…</h1>
       <span class="mono muted path" id="now-path"></span>
       <div class="chips" id="chips"></div>
+      <div class="status">
+        <span><span class="dot-live" id="live"></span><span id="live-text">Connecting…</span></span>
+        <span id="bright" hidden></span>
+      </div>
     </div>
     <div class="hero-side">
       <form class="message" id="message" hidden autocomplete="off">
@@ -53,16 +57,6 @@
         </div>
         <div class="swatches" id="swatches" role="radiogroup" aria-label="Message colour"></div>
       </form>
-    </div>
-  </div>
-
-  <div class="stats">
-    <div class="stat"><b id="stat-rotation">–</b><span>in rotation</span></div>
-    <div class="stat"><b id="stat-failed">–</b><span>failed</span></div>
-    <div class="stat"><b id="stat-render">–</b><span id="stat-render-label">last render</span></div>
-    <div class="status">
-      <span class="pill"><span class="dot-live" id="live"></span><span id="live-text">Connecting…</span></span>
-      <span class="pill" id="bright" hidden></span>
     </div>
   </div>
 </section>
@@ -111,8 +105,39 @@
     </div>
     <fieldset class="field">
       <legend>Apps from your library <span class="field-id" id="pl-count"></span></legend>
+      <input class="input" type="search" id="pl-search" placeholder="Search your library" aria-label="Search your library" autocomplete="off">
       <div class="lib-picks" id="pl-apps"></div>
+      <span class="hint" id="pl-none" hidden>No apps match.</span>
     </fieldset>
+    <details class="accordion" id="pl-sched">
+      <summary><span>Schedule</span><span class="acc-value" id="sc-summary">Off</span></summary>
+      <div class="acc-body">
+        <label class="check"><span class="stack" style="gap: 2px">Play on a schedule<span class="hint" style="font-weight: 400">At these times the matrix switches to this playlist by itself, then goes back to what it was playing.</span></span><span class="switch"><input type="checkbox" role="switch" id="sc-on"></span></label>
+        <div class="stack dims" id="sc-fields" style="gap: 1.5rem">
+          <fieldset class="field">
+            <legend>Days</legend>
+            <div class="days" id="sc-days"></div>
+            <div class="presets">
+              <button type="button" class="link" data-days="1,2,3,4,5">Weekdays</button>
+              <button type="button" class="link" data-days="0,6">Weekends</button>
+              <button type="button" class="link" data-days="0,1,2,3,4,5,6">Every day</button>
+            </div>
+          </fieldset>
+          <div class="row">
+            <div class="field grow" style="flex-basis: 7.5rem"><label for="sc-start">From</label><input class="input" id="sc-start" type="time" required></div>
+            <div class="field grow" style="flex-basis: 7.5rem"><label for="sc-end">Until</label><input class="input" id="sc-end" type="time" required></div>
+          </div>
+          <div class="reveal" id="sc-overnight"><span class="hint">Runs past midnight, finishing the next morning.</span></div>
+          <label class="check"><span class="stack" style="gap: 2px">Keep these apps for the schedule only<span class="hint" style="font-weight: 400">Leaves them out of the library’s normal play the rest of the time.</span></span><input type="checkbox" id="sc-hide"></label>
+          <label class="check"><span class="stack" style="gap: 2px">Set brightness while it plays<span class="hint" style="font-weight: 400">Overrides normal brightness and quiet hours.</span></span><input type="checkbox" id="sc-use-brightness"></label>
+          <div class="reveal" id="sc-brightness-field"><div class="field">
+            <label for="sc-brightness">Brightness <span class="mono" id="sc-brightness-value"></span></label>
+            <input type="range" class="slider" id="sc-brightness" min="0" max="100" step="1" value="30">
+          </div>
+          </div>
+        </div>
+      </div>
+    </details>
     <span id="pl-error" role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem"></span>
     <div class="dialog-actions" style="justify-content: space-between">
       <button class="btn ghost danger" type="button" id="pl-delete" hidden>Delete playlist</button>
@@ -120,43 +145,6 @@
         <button class="btn ghost" type="button" id="pl-cancel">Cancel</button>
         <button class="btn primary" type="submit" id="pl-save"><span class="label">Save playlist</span></button>
       </span>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="sched" aria-labelledby="sc-title" class="wide-dialog">
-  <form id="sc-form" method="dialog" novalidate>
-    <div class="stack" style="gap: .4rem">
-      <h2 id="sc-title">When it plays</h2>
-      <p class="muted" style="font-size: .875rem" id="sc-intro"></p>
-    </div>
-    <label class="check"><span class="stack" style="gap: 2px">Play on a schedule<span class="hint" style="font-weight: 400">At these times the matrix switches to this playlist by itself, then goes back to what it was playing.</span></span><span class="switch"><input type="checkbox" role="switch" id="sc-on"></span></label>
-    <div class="stack" id="sc-fields" style="gap: 1.5rem">
-      <fieldset class="field">
-        <legend>Days</legend>
-        <div class="days" id="sc-days"></div>
-        <div class="presets">
-          <button type="button" class="link" data-days="1,2,3,4,5">Weekdays</button>
-          <button type="button" class="link" data-days="0,6">Weekends</button>
-          <button type="button" class="link" data-days="0,1,2,3,4,5,6">Every day</button>
-        </div>
-      </fieldset>
-      <div class="row">
-        <div class="field grow" style="flex-basis: 7.5rem"><label for="sc-start">From</label><input class="input" id="sc-start" type="time" required></div>
-        <div class="field grow" style="flex-basis: 7.5rem"><label for="sc-end">Until</label><input class="input" id="sc-end" type="time" required></div>
-      </div>
-      <span class="hint" id="sc-overnight" hidden>Runs past midnight, finishing the next morning.</span>
-      <label class="check"><span class="stack" style="gap: 2px">Keep these apps for the schedule only<span class="hint" style="font-weight: 400">Leaves them out of the library’s normal play the rest of the time.</span></span><input type="checkbox" id="sc-hide"></label>
-      <label class="check"><span class="stack" style="gap: 2px">Set brightness while it plays<span class="hint" style="font-weight: 400">Overrides normal brightness and quiet hours.</span></span><input type="checkbox" id="sc-use-brightness"></label>
-      <div class="field" id="sc-brightness-field" hidden>
-        <label for="sc-brightness">Brightness <span class="mono" id="sc-brightness-value"></span></label>
-        <input type="range" class="slider" id="sc-brightness" min="0" max="100" step="1" value="30">
-      </div>
-    </div>
-    <span id="sc-error" role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem"></span>
-    <div class="dialog-actions">
-      <button class="btn ghost" type="button" id="sc-cancel">Cancel</button>
-      <button class="btn primary" type="submit" id="sc-save"><span class="label">Save</span></button>
     </div>
   </form>
 </dialog>
