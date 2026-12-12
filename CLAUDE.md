@@ -46,6 +46,13 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `public/assets/led.js` draws frames on the real 64×32 grid. It splits animated WebPs itself, because `ImageDecoder`
   isn't available over plain HTTP on a LAN IP. Keep it that way.
 
+## The firmware contract
+
+The matrix runs ByteBoard's hdk firmware (`../hdk`), which polls `/api/apps/execute` every ~10 s. Besides the WebP
+body it reads one response header: `X-Brightness` (integer 0–100, a share of the panel's safe maximum; 0 is off),
+sent on every response including `204`. The firmware fades to it over 2 s. Changing this header's name or meaning
+needs a matching firmware change.
+
 ## Conventions
 
 - Commit or push only when asked. Work goes in PRs off `main` unless the user says otherwise.

@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // routines and quiet hours need TZ to resolve even without system zone files
 )
 
 func main() {

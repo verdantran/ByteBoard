@@ -51,6 +51,9 @@ type Server struct {
 	manifests  map[string]manifestView
 	schemas    map[string]json.RawMessage
 	trees      map[string]treeListing // repository listings per commit
+	routines   []Routine
+	settings   Settings
+	now        func() time.Time
 
 	previewSem chan struct{} // limits concurrent preview renders
 	installMu  sync.Mutex    // one install, update, upload or removal at a time
@@ -63,6 +66,7 @@ type Option func(*Server)
 func WithStore(st *Store) Option               { return func(s *Server) { s.store = st } }
 func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.github = g } }
 func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
+func WithClock(now func() time.Time) Option    { return func(s *Server) { s.now = now } }
 
 func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 	s := &Server{
@@ -75,9 +79,23 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		manifests:  map[string]manifestView{},
 		previewSem: make(chan struct{}, 2),
 		auth:       NewAuth(""),
+		settings:   defaultSettings(),
+		now:        time.Now,
 	}
 	for _, o := range opts {
 		o(s)
+	}
+	if s.store != nil {
+		if rs, err := s.store.Routines(); err != nil {
+			slog.Error("reading routines", "err", err)
+		} else {
+			s.routines = rs
+		}
+		if st, err := s.store.Settings(); err != nil {
+			slog.Error("reading settings", "err", err)
+		} else {
+			s.settings = st
+		}
 	}
 	if err := s.Rescan(); err != nil {
 		return nil, err
@@ -133,14 +151,12 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 
 	for {
 		s.mu.Lock()
-		if len(s.modules) == 0 {
+		idx := s.nextEligibleLocked(0)
+		if idx < 0 {
 			s.mu.Unlock()
 			return Module{}, nil, errNoModules
 		}
-		if s.index >= len(s.modules) {
-			s.index = 0
-		}
-		m, idx, gen := s.modules[s.index], s.index, s.generation
+		m, gen := s.modules[idx], s.generation
 		s.mu.Unlock()
 
 		img, took, err := s.render(ctx, m)
@@ -165,6 +181,39 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 		s.failLocked(idx, m, err)
 		s.mu.Unlock()
 	}
+}
+
+// eligibleLocked says which apps the schedule lets play right now.
+// Caller holds s.mu.
+func (s *Server) eligibleLocked() (Plan, func(string) bool) {
+	plan := planAt(s.now(), s.routines, s.settings)
+	exists := map[string]bool{}
+	for _, m := range s.modules {
+		exists[m.ID] = true
+	}
+	return plan, plan.eligible(s.routines, func(id string) bool { return exists[id] })
+}
+
+// nextEligibleLocked is the index of the skip-th app, counting from s.index,
+// that the schedule lets play now, or -1. Caller holds s.mu.
+func (s *Server) nextEligibleLocked(skip int) int {
+	if len(s.modules) == 0 {
+		return -1
+	}
+	if s.index >= len(s.modules) {
+		s.index = 0
+	}
+	_, ok := s.eligibleLocked()
+	for k := 0; k < len(s.modules); k++ {
+		i := (s.index + k) % len(s.modules)
+		if ok(s.modules[i].ID) {
+			if skip == 0 {
+				return i
+			}
+			skip--
+		}
+	}
+	return -1
 }
 
 // failLocked moves the module at idx to the failed list. s.index then points
@@ -282,6 +331,8 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("GET /api/apps/preview", s.handlePreview)
 	mux.HandleFunc("GET /api/apps/schema", s.handleSchema)
 	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("GET /api/routines", s.handleRoutines)
+	mux.HandleFunc("GET /api/settings", s.handleSettings)
 
 	// Admin.
 	mux.HandleFunc("POST /api/apps/preview", auth.Require(s.handlePreviewWithConfig))
@@ -291,8 +342,13 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("PUT /api/apps/config", auth.Require(s.handlePutConfig))
 	mux.HandleFunc("DELETE /api/apps", auth.Require(s.handleRemove))
 	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
+	mux.HandleFunc("POST /api/routines", auth.Require(s.handleCreateRoutine))
+	mux.HandleFunc("PUT /api/routines/{id}", auth.Require(s.handleUpdateRoutine))
+	mux.HandleFunc("DELETE /api/routines/{id}", auth.Require(s.handleDeleteRoutine))
+	mux.HandleFunc("PUT /api/settings", auth.Require(s.handlePutSettings))
 	mux.HandleFunc("GET /api/sources", auth.Require(s.handleSources))
 	mux.HandleFunc("POST /api/sources/browse", auth.Require(s.handleBrowse))
+	mux.HandleFunc("DELETE /api/sources/saved", auth.Require(s.handleForgetRepo))
 	mux.HandleFunc("GET /api/sources/preview", auth.Require(s.handleRepoPreview))
 	mux.HandleFunc("GET /api/sources/manifest", auth.Require(s.handleRepoManifest))
 	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))

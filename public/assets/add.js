@@ -17,6 +17,7 @@ async function init() {
     location.replace(s.auth.enabled ? loginURL() : '/');
     return;
   }
+  document.body.classList.remove('gated');
   if (!s.canInstall) {
     $('#unavailable').hidden = false;
     $('#content').hidden = true;
@@ -26,11 +27,13 @@ async function init() {
 }
 
 async function loadSources(prefill = false) {
-  const { sources, uploads } = await api('/api/sources');
-  if (prefill && sources.length && !$('#repo').value) {
-    $('#repo').value = 'https://github.com/' + sources[0].owner + '/' + sources[0].repo;
-    $('#ref').value = sources[0].ref || 'main';
+  const { sources, uploads, saved } = await api('/api/sources');
+  const last = saved[0] || sources[0];
+  if (prefill && last && !$('#repo').value) {
+    $('#repo').value = 'https://github.com/' + last.owner + '/' + last.repo;
+    $('#ref').value = last.ref || 'main';
   }
+  renderSaved(saved);
   const box = $('#sources');
   box.replaceChildren(
     ...sources.map((src) => {
@@ -47,6 +50,34 @@ async function loadSources(prefill = false) {
       h('span.faint', { style: 'font-size: 12px', text: `${uploads} app${uploads === 1 ? '' : 's'}` })),
   );
   if (!sources.length) box.prepend(h('span.faint', { style: 'font-size: 13px', text: 'No repositories yet.' }));
+}
+
+// Repositories fetched before, most recent first: one click to browse again.
+function renderSaved(saved) {
+  $('#saved').hidden = saved.length === 0;
+  $('#saved-list').replaceChildren(...saved.map((r) => {
+    const name = r.owner + '/' + r.repo;
+    const open = h('button.saved-open', { type: 'button', title: `Browse ${name} at ${r.ref}` },
+      h('span.mono', { text: name }), r.ref && r.ref !== 'main' ? h('span.faint', { text: ' · ' + r.ref }) : null);
+    open.addEventListener('click', () => {
+      $('#repo').value = 'https://github.com/' + name;
+      $('#ref').value = r.ref || 'main';
+      $('#browse').requestSubmit();
+    });
+    const forget = h('button.saved-forget', { type: 'button', 'aria-label': `Remove ${name} from saved`, title: 'Remove from saved', text: '×' });
+    forget.addEventListener('click', async () => {
+      try {
+        await api('/api/sources/saved?repo=' + encodeURIComponent(name), { method: 'DELETE' });
+        chip.remove();
+        if (!$('#saved-list').children.length) $('#saved').hidden = true;
+        toast(`Removed ${name} from saved`);
+      } catch (e) {
+        toast(e.message, { bad: true });
+      }
+    });
+    const chip = h('span.saved-chip', {}, open, forget);
+    return chip;
+  }));
 }
 
 async function update(src, btn) {
@@ -78,6 +109,7 @@ $('#browse').addEventListener('submit', async (e) => {
     shown = PAGE;
     $('#results').hidden = false;
     renderApps();
+    loadSources().catch(() => {});
   } catch (err) {
     toast(err.message, { bad: true, ms: 6000 });
   } finally {
@@ -365,4 +397,7 @@ async function uploadFiles(files) {
   }
 }
 
-init().catch((e) => toast(e.message, { bad: true }));
+init().catch((e) => {
+  document.body.classList.remove('gated');
+  toast(e.message, { bad: true });
+});

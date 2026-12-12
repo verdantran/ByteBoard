@@ -1,0 +1,191 @@
+package main
+
+import (
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strconv"
+	"time"
+)
+
+// brightnessHeader tells the matrix how bright to be, 0-100. The firmware
+// fades to it rather than jumping.
+const brightnessHeader = "X-Brightness"
+
+func (s *Server) setBrightnessHeader(w http.ResponseWriter) {
+	s.mu.Lock()
+	p := planAt(s.now(), s.routines, s.settings)
+	s.mu.Unlock()
+	w.Header().Set(brightnessHeader, strconv.Itoa(p.Brightness))
+}
+
+type activeRoutine struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	End  string `json:"end"`
+}
+
+type upcomingRoutine struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
+}
+
+type scheduleView struct {
+	Brightness int              `json:"brightness"`
+	Source     string           `json:"source"` // "default", "quiet" or a routine's name
+	Quiet      bool             `json:"quiet"`
+	Active     []activeRoutine  `json:"active"`
+	Next       *upcomingRoutine `json:"next,omitempty"`
+	Now        time.Time        `json:"now"`
+	TimeZone   string           `json:"timeZone"`
+}
+
+// scheduleLocked describes the schedule right now. Caller holds s.mu.
+func (s *Server) scheduleLocked() scheduleView {
+	now := s.now()
+	p := planAt(now, s.routines, s.settings)
+	v := scheduleView{Brightness: p.Brightness, Source: p.Source, Quiet: p.Quiet, Active: []activeRoutine{}, Now: now, TimeZone: now.Location().String()}
+	for _, r := range p.Active {
+		v.Active = append(v.Active, activeRoutine{r.ID, r.Name, r.End})
+	}
+	for _, r := range s.routines {
+		if at, ok := r.nextStart(now); ok && (v.Next == nil || at.Before(v.Next.At)) {
+			v.Next = &upcomingRoutine{r.ID, r.Name, at}
+		}
+	}
+	return v
+}
+
+func (s *Server) handleRoutines(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	rs := slices.Clone(s.routines)
+	s.mu.Unlock()
+	if rs == nil {
+		rs = []Routine{}
+	}
+	writeJSON(w, rs)
+}
+
+func (s *Server) readRoutine(w http.ResponseWriter, r *http.Request) (Routine, bool) {
+	var rt Routine
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := json.NewDecoder(r.Body).Decode(&rt); err != nil {
+		http.Error(w, "Expected a routine as JSON.", http.StatusBadRequest)
+		return rt, false
+	}
+	if err := rt.validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return rt, false
+	}
+	return rt, true
+}
+
+// saveRoutines applies change to the routines and saves them. Changing
+// what's eligible can strand the rotation's position, which
+// nextEligibleLocked copes with.
+func (s *Server) saveRoutines(w http.ResponseWriter, change func([]Routine) ([]Routine, int)) bool {
+	if s.store == nil {
+		http.Error(w, "Routines need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	next, status := change(slices.Clone(s.routines))
+	if status != 0 {
+		msg := map[int]string{http.StatusNotFound: "No such routine.", http.StatusConflict: "You can have up to 50 routines."}[status]
+		http.Error(w, msg, status)
+		return false
+	}
+	if err := s.store.SaveRoutines(next); err != nil {
+		slog.Error("saving routines", "err", err)
+		http.Error(w, "Could not save routines.", http.StatusInternalServerError)
+		return false
+	}
+	s.routines = next
+	return true
+}
+
+func (s *Server) handleCreateRoutine(w http.ResponseWriter, r *http.Request) {
+	rt, ok := s.readRoutine(w, r)
+	if !ok {
+		return
+	}
+	rt.ID = newRoutineID()
+	if s.saveRoutines(w, func(rs []Routine) ([]Routine, int) {
+		if len(rs) >= maxRoutines {
+			return nil, http.StatusConflict
+		}
+		return append(rs, rt), 0
+	}) {
+		slog.Info("routine created", "routine", rt.Name)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(w, rt)
+	}
+}
+
+func (s *Server) handleUpdateRoutine(w http.ResponseWriter, r *http.Request) {
+	rt, ok := s.readRoutine(w, r)
+	if !ok {
+		return
+	}
+	rt.ID = r.PathValue("id")
+	if s.saveRoutines(w, func(rs []Routine) ([]Routine, int) {
+		i := slices.IndexFunc(rs, func(x Routine) bool { return x.ID == rt.ID })
+		if i < 0 {
+			return nil, http.StatusNotFound
+		}
+		rs[i] = rt
+		return rs, 0
+	}) {
+		writeJSON(w, rt)
+	}
+}
+
+func (s *Server) handleDeleteRoutine(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if s.saveRoutines(w, func(rs []Routine) ([]Routine, int) {
+		i := slices.IndexFunc(rs, func(x Routine) bool { return x.ID == id })
+		if i < 0 {
+			return nil, http.StatusNotFound
+		}
+		return slices.Delete(rs, i, i+1), 0
+	}) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	st := s.settings
+	s.mu.Unlock()
+	writeJSON(w, st)
+}
+
+func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		http.Error(w, "Settings need a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		return
+	}
+	var st Settings
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
+	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
+		http.Error(w, "Expected settings as JSON.", http.StatusBadRequest)
+		return
+	}
+	if err := st.validate(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.store.SaveSettings(st); err != nil {
+		slog.Error("saving settings", "err", err)
+		http.Error(w, "Could not save settings.", http.StatusInternalServerError)
+		return
+	}
+	s.settings = st
+	writeJSON(w, st)
+}

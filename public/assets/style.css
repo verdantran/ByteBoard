@@ -202,3 +202,47 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
 .tile-desc { font-size: 12.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; }
 
+
+/* Brightness: dimmable matrices fade like the real panel does */
+.matrix.dimmable .matrix-canvas { filter: brightness(var(--dim, 1)) drop-shadow(0 0 5px rgba(255, 176, 32, calc(.45 * var(--dim, 1)))); transition: filter 2s cubic-bezier(.4, 0, .2, 1); }
+.glow.dimmable { transition: opacity 2s cubic-bezier(.4, 0, .2, 1), background .4s; }
+.slider { width: 100%; height: 44px; margin: 0; background: transparent; accent-color: var(--accent); cursor: pointer; }
+
+/* Routines */
+.wide-dialog { width: min(620px, calc(100vw - 32px)); max-width: none; max-height: calc(100vh - 32px); }
+.wide-dialog form { gap: 22px; }
+.days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+.days button { height: 44px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--sunken); color: var(--text-2); font-size: 13px; font-weight: 600; transition: background .15s, color .15s, border-color .15s, transform .12s; }
+.days button[aria-pressed="true"] { background: var(--accent); border-color: transparent; color: #0A0A0B; }
+.days button:active { transform: scale(.94); }
+.presets { display: flex; gap: 16px; }
+.link { background: none; border: 0; padding: 4px 0; color: var(--text-2); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-strong); }
+.link:hover { color: var(--text); }
+.app-picks { display: flex; flex-wrap: wrap; gap: 6px; max-height: 220px; overflow: auto; padding: 2px; }
+.pick { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-strong); background: var(--sunken); color: var(--text-2); font-size: 13px; transition: background .15s, color .15s, border-color .15s; }
+.pick[aria-pressed="true"] { border-color: var(--accent); color: var(--text); background: #1F1A10; }
+.pick[aria-pressed="true"]::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.routine { gap: 18px; }
+.routine.off { opacity: .55; }
+.routine.running { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(255, 176, 32, .13); }
+.routine-time { font-family: var(--mono); font-size: 28px; font-weight: 500; letter-spacing: -.02em; }
+.daydots { display: flex; gap: 4px; }
+.daydots span { width: 26px; height: 22px; border-radius: 6px; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--sunken); color: var(--text-3); }
+.daydots span.on { background: rgba(255, 176, 32, .16); color: var(--accent); }
+.tag { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); animation: blink 1.2s infinite; }
+.tile.resting { opacity: .45; }
+.tile.resting:hover { opacity: .8; }
+
+/* Admin pages stay hidden until the sign-in check passes, so they don't flash before a redirect. */
+body.gated .page { visibility: hidden; }
+
+/* Saved repositories */
+.saved { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: -8px; }
+.saved-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.saved-chip { display: inline-flex; align-items: stretch; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--sunken); overflow: hidden; animation: rise .3s cubic-bezier(.2, 1.3, .4, 1) both; }
+.saved-open { border: 0; background: none; padding: 0 6px 0 12px; min-height: 36px; font-size: 13px; color: var(--text); }
+.saved-open:hover { color: var(--accent); }
+.saved-forget { border: 0; background: none; width: 32px; color: var(--text-3); font-size: 16px; line-height: 1; }
+.saved-forget:hover { color: var(--bad); background: rgba(255, 90, 78, .08); }
+

@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings · ByteBoard</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="theme-color" content="#0A0A0B">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&family=Silkscreen&display=swap">
+<link rel="stylesheet" href="/assets/style.css">
+<script type="module" src="/assets/settings.js"></script>
+</head>
+<body class="gated">
+<div class="page">
+<div class="wrap" style="gap: 40px">
+
+<header class="top">
+  <div class="top-left">
+    <a class="wordmark" href="/">ByteBoard</a>
+    <a class="back" href="/" id="back"></a>
+  </div>
+</header>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+  <h1 class="big">Settings</h1>
+  <p class="muted" style="margin: 0; font-size: 16px; max-width: 60ch">Brightness and quiet hours for the matrix. It fades to a new brightness rather than jumping, within about ten seconds of saving.</p>
+</div>
+
+<div class="notice" id="unavailable" hidden>
+  <span>Settings need a writable data folder on the server. Mount a volume at <span class="mono">/data</span> (or set <span class="mono">DATA_DIR</span>) and restart.</span>
+</div>
+
+<form class="split" id="form" novalidate>
+  <div class="main" style="display: flex; flex-direction: column; gap: 20px">
+    <div class="card">
+      <h2>Brightness</h2>
+      <div style="position: relative">
+        <div class="glow" id="glow" aria-hidden="true"></div>
+        <div class="bezel" style="padding: 12px; border-radius: 20px"><div class="matrix glowing dimmable" id="preview" role="img" aria-label="Brightness preview"></div></div>
+      </div>
+      <div class="field">
+        <label for="brightness">Normal brightness <span class="mono" id="brightness-value"></span></label>
+        <input type="range" class="slider" id="brightness" min="0" max="100" step="1">
+        <span class="hint">100% is the panel’s safe maximum. 0% turns the display off.</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <label class="check" style="min-height: 0"><span style="display: flex; flex-direction: column; gap: 4px"><h2 style="margin: 0">Quiet hours</h2><span class="hint" style="font-weight: 400">Dim the matrix overnight, every day.</span></span><input type="checkbox" id="quiet"></label>
+      <div id="quiet-fields" style="display: flex; flex-direction: column; gap: 20px">
+        <div class="row">
+          <div class="field grow" style="flex-basis: 120px"><label for="quiet-start">From</label><input class="input" id="quiet-start" type="time" required></div>
+          <div class="field grow" style="flex-basis: 120px"><label for="quiet-end">Until</label><input class="input" id="quiet-end" type="time" required></div>
+        </div>
+        <div class="field">
+          <label for="quiet-brightness">Brightness during quiet hours <span class="mono" id="quiet-value"></span></label>
+          <input type="range" class="slider" id="quiet-brightness" min="0" max="100" step="1">
+          <span class="hint">A routine with its own brightness overrides this while it runs.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card tight">
+      <h3>Now</h3>
+      <div style="display: flex; flex-direction: column; gap: 4px">
+        <span class="mono" style="font-size: 28px; font-weight: 500" id="clock">--:--</span>
+        <span class="muted" style="font-size: 13px" id="zone"></span>
+      </div>
+      <span class="muted" style="font-size: 14px" id="state"></span>
+      <span class="faint" style="font-size: 12px">Routines and quiet hours use the server’s time zone. Set <span class="mono">TZ</span>, e.g. <span class="mono">TZ=Europe/London</span>, if it’s wrong.</span>
+    </div>
+    <div style="display: flex; gap: 8px">
+      <button class="btn ghost" type="button" id="discard" style="flex: 1">Discard</button>
+      <button class="btn primary" type="submit" id="save" style="flex: 1"><span class="label">Save settings</span></button>
+    </div>
+  </div>
+</form>
+</div>
+</div>
+</body>
+</html>
