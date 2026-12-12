@@ -75,8 +75,7 @@ func (p PixletRenderer) Render(ctx context.Context, m Module) ([]byte, error) {
 }
 
 // Schema returns an app's config schema (the fields its get_schema()
-// declares). pixlet 0.29 has no command for this, so it starts
-// `pixlet serve` on a free localhost port, reads /api/v1/schema and stops it.
+// declares). It starts `pixlet serve` on a free localhost port, reads /api/v1/schema and stops it.
 func (p PixletRenderer) Schema(ctx context.Context, m Module) (json.RawMessage, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

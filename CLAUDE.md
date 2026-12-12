@@ -12,15 +12,20 @@ A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LE
 
 ## Licensing and naming: check on every change that touches these
 
-The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image), and forks of
+The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image, from Tronbyt's maintained fork
+`tronbyt/pixlet`; Tidbyt's original has had no release since 2024), and forks of
 `tidbyt/hdk` and `tidbyt/community` (`verdantran/byteboard-hdk`, `verdantran/community`).
 
 - **Trademarks:** Apache 2.0 grants no trademark rights (section 6). Never use "Tidbyt" in the product name, wordmark,
   page titles, image names, repo names or logos, and never imply ByteBoard is official or endorsed. Describing
   compatibility or origin is fine, e.g. "renders pixlet apps" or "based on Tidbyt's open-source hdk".
-- **Bundled binaries:** anything shipped in the Docker image must ship with its licence. pixlet's `LICENSE.txt` comes
-  from the release tarball into `/usr/share/doc/pixlet/`. When you bump the pixlet version in the `Dockerfile`, keep
-  the licence extracted, and update the version in the readme's "Third-party software" table.
+- **Bundled binaries:** anything shipped in the Docker image must ship with its licence. pixlet's release tarball holds only the
+  binary, so the `Dockerfile` fetches `LICENSE.txt` from the same tag into `/usr/share/doc/pixlet/`. When you bump
+  the pixlet version, update the version and all three SHA-256 checksums (both tarballs and the licence) in the
+  `Dockerfile`, and the version in the readme's "Third-party software" table. pixlet's Linux release statically links
+  libwebp (from the Ubuntu runner's `libwebp-dev`, 1.3.2 on 24.04) via `tronbyt/go-libwebp`; their notices live in
+  `third_party/licenses/` and are copied into `/usr/share/doc/`. If a bump changes the build runner or bindings,
+  refresh those files from the matching versions.
 - **New dependencies:** if you add a Go module, bundled binary, font, image or vendored code, check its licence first,
   add it to the "Third-party software" table, and include its licence or notice file if it requires one. Avoid
   copyleft (GPL/AGPL) code in the image without asking the user. The dashboard currently loads Geist, Geist Mono and
