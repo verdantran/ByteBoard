@@ -222,7 +222,8 @@ function tileFor(a) {
   let t = tiles.get(listing.commit + a.dir);
   if (t) { syncTile(a, t); return t; }
   const m = h('div.matrix');
-  const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid rgba(255, 255, 255, .3); transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
+  const box = h('span.tile-check', { 'aria-hidden': 'true' });
+  box.innerHTML = icons.check;
   const sub = h('span.tile-path', { text: a.dir });
   const desc = h('span.tile-desc');
   const traits = h('span.traits', { hidden: true });
@@ -235,9 +236,10 @@ function tileFor(a) {
   const shot = a.image ? screenshot(a, m, preview) : null;
   const el = h('div.tile.repo-tile', {},
     select,
-    h('div', { style: 'position: relative' }, m, preview),
-    h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
-      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, traits, sub), code));
+    h('div.tile-media', {}, m, preview, box),
+    h('div.tile-body', {},
+      h('div.tile-head', {}, h('span.tile-name', { text: a.name }), code),
+      desc, sub, traits));
   t = { el, select, preview, shot, desc, traits, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
   select.addEventListener('click', () => toggle(a, t));
@@ -302,9 +304,7 @@ function syncTile(a, t) {
   t.select.disabled = t.state === 'installed' || t.state === 'added' || t.state === 'testing';
   t.el.style.borderColor = t.state === 'added' || t.state === 'installed' ? 'rgba(143, 227, 200, .45)' : t.state === 'failed' ? 'rgba(255, 122, 144, .45)' : on ? 'var(--accent)' : '';
   t.el.style.boxShadow = on ? '0 0 0 4px rgba(255, 184, 102, .14)' : '';
-  t.box.style.background = on ? 'var(--accent)' : 'transparent';
-  t.box.style.borderColor = on ? 'var(--accent)' : 'rgba(255, 255, 255, .3)';
-  t.box.innerHTML = on ? icons.check.replace('currentColor', '#000').replace('width="16" height="16"', 'width="12" height="12"') : '';
+  t.box.classList.toggle('on', on);
   if (t.state !== 'idle' && t.state !== 'installed') t.preview.hidden = true;
   if (t.state === 'installed') t.sub.textContent = 'Installed';
 }

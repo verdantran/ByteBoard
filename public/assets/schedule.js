@@ -11,10 +11,12 @@ export function daysLabel(days) {
   return DAYS.filter(([d]) => set.has(d)).map(([, n]) => n).join(', ');
 }
 
-// How bright a dashboard preview looks at a brightness setting: never fully
-// black above 0, so the preview stays readable while still showing the change.
+// How bright a dashboard preview looks at a brightness setting. LEDs are far
+// brighter than a screen and the eye is not linear, so a panel at 30% still
+// looks bright: the preview follows a perceptual curve rather than the
+// number. Never fully black above 0, so it stays readable at any setting.
 export function dimFactor(pct) {
-  return pct <= 0 ? 0.06 : 0.25 + 0.75 * (pct / 100);
+  return pct <= 0 ? 0.06 : 0.4 + 0.6 * Math.pow(pct / 100, 0.45);
 }
 
 export function applyBrightness(matrixEl, glowEl, pct) {
@@ -22,7 +24,7 @@ export function applyBrightness(matrixEl, glowEl, pct) {
   matrixEl.style.setProperty('--dim', dimFactor(pct).toFixed(3));
   if (glowEl) {
     glowEl.classList.add('dimmable');
-    glowEl.style.opacity = (0.04 + 0.16 * (pct / 100)).toFixed(3);
+    glowEl.style.opacity = (pct <= 0 ? 0.03 : 0.07 + 0.15 * Math.pow(pct / 100, 0.45)).toFixed(3);
   }
 }
 

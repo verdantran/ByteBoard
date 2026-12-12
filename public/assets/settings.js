@@ -70,7 +70,7 @@ function renderClock() {
   }
   $('#clock').textContent = time;
   $('#zone').textContent = zone === 'Local' || zone === 'UTC' ? `${zone} (server time zone)` : zone;
-  const where = s.source === 'default' ? 'normal brightness' : s.source === 'quiet' ? 'quiet hours' : `the ${s.source} routine`;
+  const where = s.source === 'default' ? 'normal brightness' : s.source === 'quiet' ? 'quiet hours' : `the ${s.source} schedule`;
   $('#state').textContent = `The matrix is at ${label(s.brightness)}, from ${where}.`;
 }
 

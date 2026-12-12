@@ -1,6 +1,6 @@
 import { api, $, h, toast, busy, replay, loginURL, icons, fmtAgo, whenVisible, limiter, retryText } from './common.js';
 import { Matrix, scenes } from './led.js';
-import { applyBrightness } from './schedule.js';
+import { applyBrightness, DAYS, daysLabel } from './schedule.js';
 import { setNav } from './shell.js';
 
 const hero = new Matrix($('#hero'));
@@ -17,6 +17,8 @@ function setupButtons() {
   $('#add').innerHTML = icons.plus + '<span class="label">Add apps</span>';
   $('#rescan').innerHTML = icons.rescan + '<span class="label">Rescan</span>';
   $('#skip').innerHTML = icons.skip + '<span class="label">Skip to next</span>';
+  $('#pl-new').innerHTML = icons.plus + '<span class="label">New playlist</span>';
+  $('#pl-new').addEventListener('click', () => openPlaylist(null));
   $('#skip').addEventListener('click', skip);
   $('#rescan').addEventListener('click', rescan);
   // shell.js signs out; this page carries on, read-only.
@@ -56,6 +58,8 @@ async function rescan() {
     try {
       const res = await api('/api/rescan', { method: 'POST' });
       appsKey = ''; // rebuild tiles so they power up again
+      plKey = '';
+      previews.clear();
       await refresh();
       toast(`Rescanned · ${res.inRotation} app${res.inRotation === 1 ? '' : 's'} in rotation`);
     } catch (e) {
@@ -101,7 +105,8 @@ async function renderHero() {
     return;
   }
   const running = status.schedule.active.map((x) => x.name).join(' + ');
-  $('#kicker').textContent = running ? `Now showing · ${running}` : 'Now showing';
+  const playing = activePlaylist();
+  $('#kicker').textContent = running ? `Now showing · ${running}` : playing ? `Now showing · ${playing.name}` : 'Now showing';
   if ($('#now-name').textContent !== cur.name) {
     $('#now-name').textContent = cur.name;
     replay($('#now-name'), 'resolve');
@@ -155,13 +160,19 @@ function renderStats() {
   $('#render-limit').textContent = 'Render limit ' + status.renderTimeoutMs / 1000 + 's';
 }
 
+// Where an app came from, in words: "Local", "owner/repo" or "Uploaded".
+function sourceText(app) {
+  if (app.source === 'github') return app.id.split('/').slice(1, 3).join('/');
+  return { local: 'Local', upload: 'Uploaded' }[app.source] || app.source;
+}
+
 function tileFor(app, n) {
   const m = h('div.matrix');
   const label = h('span.tile-label');
-  const el = h('a.tile', { href: '/app.html?id=' + encodeURIComponent(app.id), style: `animation-delay: ${Math.min(n, 12) * 60}ms` },
+  const el = h('a.tile', { href: '/app.html?id=' + encodeURIComponent(app.id), title: app.id, style: `animation-delay: ${Math.min(n, 12) * 60}ms` },
     m,
     h('div.tile-meta', {},
-      h('span', {}, h('span.tile-name', { text: app.name }), h('span.tile-path', { text: app.id })),
+      h('span', {}, h('span.tile-name', { text: app.name }), h('span.tile-sub', { text: sourceText(app) })),
       label));
   const matrix = new Matrix(m, { fps: 10 });
   // Opening an app: this tile's matrix, not the big one, becomes the app page's.
@@ -174,12 +185,33 @@ function tileFor(app, n) {
   return t;
 }
 
+// One preview render per app, shared by its library tile, the playlists it
+// is in and the playlist editor.
+const previews = new Map(); // app id -> promise of its preview image
+function previewBlob(id) {
+  let p = previews.get(id);
+  if (!p) {
+    p = queue(() => api('/api/apps/preview?id=' + encodeURIComponent(id)));
+    previews.set(id, p);
+    p.catch(() => previews.delete(id));
+  }
+  return p;
+}
+
+// A small matrix playing an app from the library.
+function thumb(id) {
+  const m = h('div.matrix');
+  const matrix = new Matrix(m, { fps: 10 });
+  if (!apps.some((a) => a.id === id)) matrix.setPixels(scenes.err());
+  else whenVisible(m, () => previewBlob(id).then((blob) => matrix.setImage(blob)).catch(() => matrix.setPixels(scenes.err())));
+  return m;
+}
+
 async function loadPreview(app, t) {
   if (t.loaded) return;
   t.loaded = true;
   try {
-    const blob = await queue(() => api('/api/apps/preview?id=' + encodeURIComponent(app.id)));
-    await t.matrix.setImage(blob);
+    await t.matrix.setImage(await previewBlob(app.id));
   } catch {
     t.matrix.setPixels(scenes.err());
   }
@@ -193,7 +225,7 @@ function renderRotation() {
     tiles.clear();
     grid.replaceChildren();
     if (!apps.length) {
-      grid.append(h('div.empty', {}, 'No apps in the rotation. ', status.canInstall && status.auth.enabled ? h('a', { href: '/add.html' }, 'Add some') : 'Put .star files in star_modules and rescan.'));
+      grid.append(h('div.empty', {}, 'Your library is empty. ', status.canInstall && status.auth.enabled ? h('a', { href: '/add.html' }, 'Add some') : 'Put .star files in star_modules and rescan.'));
     }
     apps.forEach((a, n) => {
       const t = tileFor(a, n);
@@ -202,8 +234,6 @@ function renderRotation() {
     });
   }
   const playable = eligibility();
-  const order = apps.map((a) => a.id).filter(playable);
-  const curIdx = status.current ? order.indexOf(status.current.id) : -1;
   const nextId = status.next[0]?.id;
   for (const [id, t] of tiles) {
     const isCur = status.current?.id === id;
@@ -212,13 +242,11 @@ function renderRotation() {
     const resting = !isCur && !playable(id);
     t.el.classList.toggle('resting', resting);
     if (isCur) label = 'Showing';
-    else if (resting) label = status.schedule.active.length ? 'Not in routine' : activePlaylist() && !hiddenByRoutine(id) ? 'Not in playlist' : 'Routine only';
+    else if (resting) label = status.schedule.active.length ? 'Not playing now' : activePlaylist() && !hiddenByRoutine(id) ? 'Not in playlist' : 'Scheduled only';
     else if (id === nextId) label = 'Up next';
-    else {
-      const pos = curIdx < 0 ? order.indexOf(id) + 1 : ((order.indexOf(id) - curIdx + order.length) % order.length) + 1;
-      label = String(pos).padStart(2, '0');
-    }
+    else label = ''; // in the queue: nothing worth a badge
     t.label.textContent = label;
+    t.label.classList.toggle('next', label === 'Up next');
     // Keep the "Showing" tile in step with the hero.
     if (isCur && t.shownAt !== status.renderedAt) {
       t.shownAt = status.renderedAt;
@@ -260,33 +288,177 @@ function eligibility() {
 
 // --- playlists
 
+// Each playlist is a row: its name, whether it is playing, when it is set to
+// play, and its apps as they look on the matrix. Playing one narrows the
+// matrix to its apps; stopping it goes back to the whole library.
+//
+// A playlist's schedule is stored as a routine that plays it (/api/routines).
+const gear = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+
+// The schedule the dashboard edits for a playlist: the first routine that plays it.
+const scheduleOf = (p) => routines.find((r) => r.playlist === p.id) || null;
+const whenText = (r) => `${daysLabel(r.days)} ${r.start}–${r.end}`;
+
 let plKey = '';
 function renderPlaylists() {
   const admin = status.auth.authenticated;
   const section = $('#playlists-section');
   section.hidden = !admin && !playlists.playlists.length;
   if (section.hidden) return;
-  const key = JSON.stringify([playlists, admin, apps.length]);
-  if (key === plKey) return;
-  plKey = key;
-  const ids = new Set(apps.map((a) => a.id));
-  const chip = (id, label, n) => {
-    const b = h('button.cat', { type: 'button', 'aria-pressed': String(playlists.active === id), disabled: !admin || null }, label, h('span.cat-n', { text: String(n) }));
-    if (admin) b.addEventListener('click', () => choosePlaylist(id, label));
-    return b;
-  };
-  const pl = activePlaylist();
-  // replaceChildren, unlike h(), turns null into the text "null", so leave out what isn't shown.
-  $('#playlist-bar').replaceChildren(...[
-    chip('', 'All apps', apps.length),
-    ...playlists.playlists.map((p) => chip(p.id, p.name, p.apps.filter((id) => ids.has(id)).length)),
-    admin && pl ? h('button.link', { type: 'button', onclick: () => openPlaylist(pl), text: `Edit ${pl.name}` }) : null,
-    admin ? h('button.link', { type: 'button', onclick: () => openPlaylist(null), text: 'New playlist' }) : null,
-  ].filter(Boolean));
-  $('#playlist-note').textContent = status.schedule.active.length && pl
-    ? `${pl.name} resumes when the routine ends`
-    : 'Choose which apps the matrix plays';
+  const running = status.schedule.active;
+  const key = JSON.stringify([playlists, routines, admin, apps.map((a) => a.id), running]);
+  if (key !== plKey) {
+    plKey = key;
+    const pl = activePlaylist();
+    const names = running.map((x) => x.name).join(' and ');
+    $('#pl-new').hidden = !admin;
+    $('#playlist-note').textContent = !playlists.playlists.length ? ''
+      : names ? `Playing ${names} on schedule until ${running[0].end}`
+      : pl ? `Playing ${pl.name}`
+      : 'Playing your whole library';
+    const rows = playlists.playlists.map((p, n) => playlistRow(p, admin, n));
+    if (!rows.length) {
+      rows.push(h('div.empty', {}, 'No playlists yet. A playlist plays just the apps you pick from your library. ',
+        h('button.link', { type: 'button', onclick: () => openPlaylist(null), text: 'Create one' })));
+    }
+    $('#playlists').replaceChildren(...rows);
+    renderOtherSchedules(admin);
+  }
+  // Within the playlist that is playing, mark the app on the matrix now.
+  for (const f of document.querySelectorAll('.pl-app')) {
+    f.classList.toggle('current', !!f.closest('.playing') && f.dataset.app === status.current?.id);
+  }
 }
+
+function playlistRow(p, admin, n) {
+  const running = status.schedule.active;
+  const mine = routines.filter((r) => r.playlist === p.id);
+  const slot = running.find((x) => mine.some((r) => r.id === x.id)); // its schedule is on now
+  const chosen = playlists.active === p.id;
+  const on = !!slot || (chosen && !running.length);
+  const sched = scheduleOf(p);
+  const names = new Map(apps.map((a) => [a.id, a.name]));
+  const count = p.apps.filter((id) => names.has(id)).length;
+  const tag = slot ? `On schedule until ${slot.end}`
+    : on ? 'Playing now'
+    : chosen ? `Resumes after ${running.map((x) => x.name).join(' and ')}` : '';
+  const settings = h('button.btn.small.ghost.icon', { type: 'button', title: `When ${p.name} plays`, 'aria-label': `When ${p.name} plays`, onclick: () => openSchedule(p) });
+  settings.innerHTML = gear;
+  return h('article.playlist' + (on ? '.playing' : ''), { style: `animation-delay: ${Math.min(n, 8) * 60}ms`, 'aria-label': p.name + (on ? ', playing' : '') },
+    h('div.pl-head', {},
+      h('div.pl-title', {},
+        tag ? h('span.tag', { text: tag }) : null,
+        h('h3', { text: p.name }),
+        h('span.muted', { text: `${count} app${count === 1 ? '' : 's'}` }),
+        sched?.enabled ? h('span.pl-when', { text: whenText(sched) }) : null),
+      admin ? h('div.actions', {},
+        slot ? null : h('button.btn.small' + (on ? '' : '.primary'), { type: 'button', title: on ? 'Go back to playing your whole library' : `Play only the apps in ${p.name}`, onclick: () => choosePlaylist(on ? '' : p.id, p.name) }, on ? 'Stop playing' : 'Play'),
+        h('button.btn.small.ghost', { type: 'button', onclick: () => openPlaylist(p) }, 'Edit'),
+        settings) : null),
+    h('div.pl-apps', {}, p.apps.map((id) =>
+      h('figure.pl-app', { 'data-app': id }, thumb(id), h('figcaption', { text: names.get(id) || 'Removed app' })))));
+}
+
+// Schedules made before playlists had their own: ones for hand-picked apps,
+// for a playlist that is gone, or a second one for the same playlist. They
+// still run, so they are listed here where they can be removed.
+function renderOtherSchedules(admin) {
+  const first = new Set(playlists.playlists.map((p) => scheduleOf(p)?.id));
+  const others = routines.filter((r) => !first.has(r.id));
+  const box = $('#other-schedules');
+  box.hidden = !others.length;
+  if (box.hidden) return;
+  box.replaceChildren(
+    h('span.hint', { text: 'Older schedules that are not tied to one playlist. They still run.' }),
+    ...others.map((r) => h('div.other-schedule', {},
+      h('span', {}, h('strong', { text: r.name }), ` · ${whenText(r)}${r.enabled ? '' : ' · off'}`),
+      admin ? h('button.btn.small.ghost.danger', { type: 'button', text: 'Remove', onclick: async () => {
+        if (!confirm(`Remove the schedule “${r.name}”? Its apps stay in your library.`)) return;
+        try { await api('/api/routines/' + encodeURIComponent(r.id), { method: 'DELETE' }); toast(`Removed ${r.name}`); refresh(); }
+        catch (e) { toast(e.message, { bad: true }); }
+      } }) : null)));
+}
+
+// --- when a playlist plays
+
+const scDlg = $('#sched');
+let scPlaylist = null;
+let scDays = new Set();
+
+function renderScDays() {
+  $('#sc-days').replaceChildren(...DAYS.map(([d, n]) => {
+    const b = h('button', { type: 'button', 'aria-pressed': String(scDays.has(d)), 'aria-label': n, text: n.slice(0, 2) });
+    b.addEventListener('click', () => {
+      if (scDays.has(d)) scDays.delete(d); else scDays.add(d);
+      renderScDays();
+      $('#sc-error').textContent = '';
+    });
+    return b;
+  }));
+}
+
+function syncSched() {
+  const on = $('#sc-on').checked;
+  $('#sc-fields').style.opacity = on ? '1' : '.4';
+  $('#sc-fields').inert = !on;
+  $('#sc-overnight').hidden = !($('#sc-start').value && $('#sc-end').value && $('#sc-start').value > $('#sc-end').value);
+  $('#sc-brightness-field').hidden = !$('#sc-use-brightness').checked;
+  $('#sc-brightness-value').textContent = $('#sc-brightness').value + '%';
+  $('#sc-error').textContent = '';
+}
+
+function openSchedule(p) {
+  scPlaylist = p;
+  const r = scheduleOf(p);
+  $('#sc-title').textContent = `When ${p.name} plays`;
+  $('#sc-intro').textContent = 'You can play it yourself at any time. A schedule plays it for you.';
+  $('#sc-on').checked = r ? r.enabled : true;
+  scDays = new Set(r?.days ?? [1, 2, 3, 4, 5]);
+  $('#sc-start').value = r?.start ?? '07:00';
+  $('#sc-end').value = r?.end ?? '09:00';
+  $('#sc-hide').checked = r?.hideOutside ?? false;
+  $('#sc-use-brightness').checked = r?.brightness != null;
+  $('#sc-brightness').value = r?.brightness ?? status.schedule.brightness;
+  renderScDays();
+  syncSched();
+  scDlg.showModal();
+}
+
+$('#sc-form').addEventListener('input', syncSched);
+$('#sc-cancel').addEventListener('click', () => scDlg.close());
+document.querySelectorAll('#sched .presets button').forEach((b) => b.addEventListener('click', () => {
+  scDays = new Set(b.dataset.days.split(',').map(Number));
+  renderScDays();
+}));
+$('#sc-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const p = scPlaylist, r = scheduleOf(p), on = $('#sc-on').checked;
+  if (!on && !r) { scDlg.close(); return; } // nothing was scheduled and nothing is wanted
+  const body = {
+    name: p.name, enabled: on, days: [...scDays], start: $('#sc-start').value, end: $('#sc-end').value,
+    apps: [], playlist: p.id, hideOutside: $('#sc-hide').checked,
+    brightness: $('#sc-use-brightness').checked ? Number($('#sc-brightness').value) : undefined,
+  };
+  const problem = !body.days.length ? 'Pick at least one day.' : !body.start || !body.end ? 'Set when it starts and ends.' : '';
+  if (problem) {
+    $('#sc-error').textContent = problem;
+    replay($('#sc-form'), 'shake');
+    return;
+  }
+  const btn = $('#sc-save');
+  busy(btn, true, 'Saving…');
+  try {
+    if (r) await api('/api/routines/' + encodeURIComponent(r.id), { method: 'PUT', json: body });
+    else await api('/api/routines', { method: 'POST', json: body });
+    scDlg.close();
+    toast(on ? `${p.name} plays ${whenText(body)}` : `${p.name} no longer plays on a schedule`);
+    refresh();
+  } catch (err) {
+    $('#sc-error').textContent = err.message;
+  } finally {
+    busy(btn, false);
+  }
+});
 
 async function choosePlaylist(id, label) {
   if (id === playlists.active) return;
@@ -297,7 +469,7 @@ async function choosePlaylist(id, label) {
   renderRotation();
   try {
     await api('/api/playlists/active', { method: 'PUT', json: { id } });
-    toast(id ? `Playing ${label}` : 'Playing all apps');
+    toast(id ? `Playing ${label}` : 'Playing your whole library');
     refresh();
   } catch (e) {
     playlists.active = before;
@@ -314,8 +486,11 @@ let plPicks = new Set();
 function renderPlaylistPicks() {
   const known = apps.map((a) => [a.id, a.name]);
   for (const id of plPicks) if (!known.some(([k]) => k === id)) known.push([id, 'Removed app']);
-  $('#pl-apps').replaceChildren(...known.map(([id, name]) => {
-    const b = h('button.pick', { type: 'button', 'aria-pressed': String(plPicks.has(id)), title: id, text: name });
+  if (!known.length) {
+    $('#pl-apps').replaceChildren(h('span.hint', { text: 'Your library is empty. Add some apps first.' }));
+  } else $('#pl-apps').replaceChildren(...known.map(([id, name]) => {
+    const b = h('button.pick-tile', { type: 'button', 'aria-pressed': String(plPicks.has(id)), title: id },
+      thumb(id), h('span.pick-name', {}, h('span.pick-box', { 'aria-hidden': 'true' }), h('span', { text: name })));
     b.addEventListener('click', () => {
       if (plPicks.has(id)) plPicks.delete(id); else plPicks.add(id);
       b.setAttribute('aria-pressed', String(plPicks.has(id)));
@@ -356,6 +531,10 @@ $('#pl-form').addEventListener('submit', async (e) => {
     const saved = plEditing
       ? await api('/api/playlists/' + encodeURIComponent(plEditing.id), { method: 'PUT', json: body })
       : await api('/api/playlists', { method: 'POST', json: body });
+    // Its schedules carry its name, so keep them in step.
+    for (const r of routines.filter((x) => x.playlist === saved.id && x.name !== saved.name)) {
+      await api('/api/routines/' + encodeURIComponent(r.id), { method: 'PUT', json: { ...r, name: saved.name } }).catch(() => {});
+    }
     plDlg.close();
     toast(plEditing ? `Saved ${saved.name}` : `Created ${saved.name}`);
     if (!plEditing) await choosePlaylist(saved.id, saved.name); // a new playlist starts playing
@@ -368,8 +547,10 @@ $('#pl-form').addEventListener('submit', async (e) => {
 });
 $('#pl-delete').addEventListener('click', async () => {
   const p = plEditing;
-  if (!p || !confirm(`Delete the playlist ${p.name}? Its apps stay installed.`)) return;
+  if (!p || !confirm(`Delete the playlist ${p.name}${scheduleOf(p) ? ' and its schedule' : ''}? Its apps stay in your library.`)) return;
   try {
+    // The server keeps a playlist that still has a schedule, so those go first.
+    for (const r of routines.filter((x) => x.playlist === p.id)) await api('/api/routines/' + encodeURIComponent(r.id), { method: 'DELETE' });
     await api('/api/playlists/' + encodeURIComponent(p.id), { method: 'DELETE' });
     plDlg.close();
     toast(`Deleted ${p.name}`);
@@ -381,7 +562,8 @@ $('#pl-delete').addEventListener('click', async () => {
 
 // --- messages
 
-const COLOURS = [['#FFFFFF', 'White'], ['#FFB020', 'Amber'], ['#FF4D4D', 'Red'], ['#3DDC84', 'Green'], ['#4DA3FF', 'Blue'], ['#FF6FD8', 'Pink']];
+// The dashboard's own palette, so a message looks on the matrix as it does here.
+const COLOURS = [['#F5F5F7', 'White'], ['#FFB866', 'Amber'], ['#FF7A90', 'Coral'], ['#8FE3C8', 'Mint'], ['#8FC8FF', 'Sky'], ['#B9A8FF', 'Violet']];
 let messageColour = COLOURS[0][0];
 
 function setupMessage() {

@@ -20,44 +20,42 @@
 <header class="top">
   <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
   <nav aria-label="Primary">
+    <span class="nav-bubble" aria-hidden="true"></span>
     <a href="/">Overview</a>
     <a href="/add.html" data-nav="install">Add apps</a>
-    <a href="/routines.html" data-nav="admin">Routines</a>
     <a href="/settings.html" data-nav="admin">Settings</a>
     <button type="button" id="signout" data-nav="admin">Sign out</button>
     <a href="/login.html" class="pill" id="signin" data-nav="guest" aria-current="page">Sign in</a>
   </nav>
 </header>
 
-<main class="page tight" style="align-items: center">
+<main class="page tight login">
 
-<div class="display" style="width: 100%; max-width: 27.5rem">
-  <div class="glow" id="glow" style="inset: -4% 0 40%; filter: blur(70px)" aria-hidden="true"></div>
-  <form id="form" class="card" style="position: relative; padding: 1rem 1rem 1.75rem; border-radius: 1.75rem">
-    <div class="bezel morph" style="padding: .6rem; border-radius: 1.1rem; box-shadow: none">
-      <div class="matrix" id="lock" role="img" aria-label="Locked"></div>
-    </div>
-    <div class="stack" style="padding: 0 .75rem; gap: 1.5rem">
-      <div class="stack" style="gap: .6rem">
-        <h1 style="font-size: 2rem; letter-spacing: -.035em; line-height: 1.1">Sign in to make changes</h1>
-        <p class="muted" style="font-size: .875rem">Viewing is open. Adding apps, rescanning and editing config need the admin password.</p>
-      </div>
-      <div class="field">
-        <label for="pw">Admin password</label>
-        <input class="input" id="pw" type="password" autocomplete="current-password" required aria-describedby="msg" style="height: 3rem; font-size: 1rem">
-        <span id="msg" role="alert" style="font-size: .8125rem; min-height: 1.25rem"></span>
-      </div>
-      <label class="remember" for="remember">
-        <input type="checkbox" id="remember">
-        <span class="stack" style="gap: 2px">
-          <span>Remember me</span>
-          <span class="hint" style="font-size: .75rem; font-weight: 400">Stay signed in on this device for 30 days. Leave it off on shared devices.</span>
-        </span>
-      </label>
-      <button class="btn primary" id="submit" type="submit" style="width: 100%; height: 3rem"><span class="label">Sign in</span></button>
-    </div>
-  </form>
+<div class="display login-display">
+  <div class="glow" id="glow" aria-hidden="true"></div>
+  <div class="bezel morph"><div class="matrix glowing" id="lock" role="img" aria-label="Locked"></div></div>
 </div>
+
+<div class="login-copy">
+  <h1>Sign in to make changes</h1>
+  <p class="lede">Viewing is open. Adding apps, rescanning and editing config need the admin password.</p>
+</div>
+
+<form id="form" class="login-form">
+  <label for="pw" class="sr-only">Admin password</label>
+  <div class="pill-field">
+    <input class="input" id="pw" type="password" placeholder="Admin password" autocomplete="current-password" required aria-describedby="msg">
+    <button class="btn primary" id="submit" type="submit"><span class="label">Sign in</span></button>
+  </div>
+  <span id="msg" role="alert"></span>
+  <label class="remember" for="remember">
+    <input type="checkbox" id="remember">
+    <span class="stack" style="gap: 2px">
+      <span>Remember me</span>
+      <span class="hint" style="font-size: .75rem; font-weight: 400">Stay signed in on this device for 30 days. Leave it off on shared devices.</span>
+    </span>
+  </label>
+</form>
 
 <a class="link" href="/">View without signing in</a>
 

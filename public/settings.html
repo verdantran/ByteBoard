@@ -20,9 +20,9 @@
 <header class="top">
   <a class="wordmark" href="/" aria-label="ByteBoard home">ByteBoard</a>
   <nav aria-label="Primary">
+    <span class="nav-bubble" aria-hidden="true"></span>
     <a href="/">Overview</a>
     <a href="/add.html" data-nav="install">Add apps</a>
-    <a href="/routines.html" data-nav="admin">Routines</a>
     <a href="/settings.html" data-nav="admin" aria-current="page">Settings</a>
     <button type="button" id="signout" data-nav="admin">Sign out</button>
     <a href="/login.html" class="pill" id="signin" data-nav="guest">Sign in</a>
@@ -67,7 +67,7 @@
         <div class="field">
           <label for="quiet-brightness">Brightness during quiet hours <span class="mono" id="quiet-value"></span></label>
           <input type="range" class="slider" id="quiet-brightness" min="0" max="100" step="1">
-          <span class="hint">A routine with its own brightness overrides this while it runs.</span>
+          <span class="hint">A scheduled playlist with its own brightness overrides this while it plays.</span>
         </div>
       </div>
     </div>
@@ -126,7 +126,7 @@
         <span class="muted" style="font-size: .8125rem" id="zone"></span>
       </div>
       <span class="muted" style="font-size: .875rem" id="state"></span>
-      <span class="hint" style="font-size: .75rem">Routines and quiet hours use the server’s time zone. Set <span class="mono">TZ</span>, e.g. <span class="mono">TZ=Europe/London</span>, if it’s wrong.</span>
+      <span class="hint" style="font-size: .75rem">Playlist schedules and quiet hours use the server’s time zone. Set <span class="mono">TZ</span>, e.g. <span class="mono">TZ=Europe/London</span>, if it’s wrong.</span>
     </div>
     <div style="display: flex; gap: .5rem">
       <button class="btn ghost" type="button" id="discard" style="flex: 1">Discard</button>

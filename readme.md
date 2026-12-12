@@ -24,14 +24,20 @@ Each app has an id made of where it came from and its path: `local/clock/clock.s
 or `upload/my_app-1a2b3c/my_app.star`. An app is only added once a test render passes. Apps run on the server and
 can reach the internet and your network, so only add code you trust.
 
-## Routines, brightness and quiet hours
+## Playlists, schedules, brightness and quiet hours
 
-A **routine** shows chosen apps at chosen times, e.g. tube status and train times on weekdays 05:00–06:00. While a
-routine runs, the matrix shows only its apps. A routine can keep its apps out of the normal rotation the rest of the
-time, and can set its own brightness. Times can run past midnight (23:00–01:00 belongs to the day it starts).
+Every app you have added is in your **library**, and by default the matrix plays all of it. A **playlist** is a set
+of apps picked from the library: play one from the dashboard and the matrix shows only its apps until you stop it.
+
+A playlist can also play on a **schedule**, e.g. tube status and train times on weekdays 05:00–06:00: open the
+settings on its row in the dashboard and choose the days and times. While a schedule is on, the matrix shows only
+that playlist's apps, then goes back to what it was playing. A schedule can keep its apps out of normal play the
+rest of the time, and can set its own brightness. Times can run past midnight (23:00–01:00 belongs to the day it
+starts). The API calls a schedule a routine (`/api/routines`); one made there for hand-picked apps still runs, and
+the dashboard lists it so it can be removed.
 
 **Settings** hold the normal brightness and **quiet hours**: a nightly window with its own brightness (0 turns the
-display off). A routine's own brightness wins over quiet hours. Brightness is a percentage of the panel's safe maximum.
+display off). A schedule's own brightness wins over quiet hours. Brightness is a percentage of the panel's safe maximum.
 
 The matrix learns its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk
 firmware fades to it over two seconds. Set `TZ` so the times match your clock.

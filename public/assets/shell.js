@@ -28,6 +28,33 @@ function nav() {
   });
 }
 
+// The bubble under the header links: it rests on the current page's link and
+// flows to whichever link the pointer is over.
+function bubble() {
+  const bar = $('.top nav'), b = bar?.querySelector('.nav-bubble');
+  if (!b) return;
+  const home = () => bar.querySelector('a[aria-current="page"]:not(.pill)');
+  const place = (el) => {
+    if (!el || !el.offsetWidth) { b.style.opacity = '0'; return; }
+    b.style.opacity = '1';
+    b.style.left = el.offsetLeft + 'px'; b.style.top = el.offsetTop + 'px';
+    b.style.width = el.offsetWidth + 'px'; b.style.height = el.offsetHeight + 'px';
+  };
+  place(home());
+  requestAnimationFrame(() => requestAnimationFrame(() => b.classList.add('live'))); // no slide-in from nowhere
+  for (const link of bar.querySelectorAll('a:not(.pill), button')) {
+    link.addEventListener('pointerenter', (e) => { if (e.pointerType !== 'touch') place(link); });
+    link.addEventListener('focus', () => place(link));
+    link.addEventListener('blur', () => place(home()));
+  }
+  bar.addEventListener('pointerleave', () => place(home()));
+  // Links come and go with sign-in, and sizes change with the window.
+  // The pointer may still be over the bar from the click that brought us here.
+  const settle = () => place(bar.querySelector('a:not(.pill):hover, button:hover') || home());
+  new ResizeObserver(settle).observe(bar);
+  new MutationObserver(settle).observe(document.documentElement, { attributes: true, attributeFilter: ['data-auth', 'data-install'] });
+}
+
 // --- the field
 
 // Each point's place is worked out from the clock alone, so the field is
@@ -200,6 +227,7 @@ function leave() {
 }
 
 nav();
+bubble();
 field();
 ambient();
 mark();
