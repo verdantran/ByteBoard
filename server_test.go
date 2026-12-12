@@ -14,6 +14,8 @@ import (
 	"time"
 )
 
+const testPassword = "correct horse battery staple"
+
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -60,7 +62,7 @@ func execute(t *testing.T, h http.Handler) (int, string) {
 
 func TestRotationSkipsAndRecordsFailures(t *testing.T) {
 	s := newTestServer(t, []string{"a.star", "b.star", "c.star", "d.star"}, "b.star", "c.star")
-	h := s.Routes()
+	h := s.Routes(NewAuth(testPassword))
 
 	var got []string
 	for range 4 {
@@ -87,25 +89,27 @@ func TestRotationSkipsAndRecordsFailures(t *testing.T) {
 
 func TestAllFailingReturnsNoContent(t *testing.T) {
 	s := newTestServer(t, []string{"a.star", "b.star"}, "a.star", "b.star")
-	if code, _ := execute(t, s.Routes()); code != http.StatusNoContent {
+	if code, _ := execute(t, s.Routes(NewAuth(testPassword))); code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204", code)
 	}
 }
 
 func TestNoModulesReturnsNoContent(t *testing.T) {
 	s := newTestServer(t, nil)
-	if code, _ := execute(t, s.Routes()); code != http.StatusNoContent {
+	if code, _ := execute(t, s.Routes(NewAuth(testPassword))); code != http.StatusNoContent {
 		t.Fatalf("status %d, want 204", code)
 	}
 }
 
 func TestRescanRestoresFailedModules(t *testing.T) {
 	s := newTestServer(t, []string{"a.star", "b.star"}, "a.star")
-	h := s.Routes()
+	h := s.Routes(NewAuth(testPassword))
 	execute(t, h)
 
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/rescan", nil))
+	req := httptest.NewRequest("POST", "/api/rescan", nil)
+	req.Header.Set("Authorization", "Bearer "+testPassword)
+	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("rescan status %d", rec.Code)
 	}
@@ -125,7 +129,9 @@ func TestAppsJSONShape(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	s.Routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/apps", nil))
+	req := httptest.NewRequest("GET", "/api/apps", nil)
+	req.Header.Set("Authorization", "Bearer "+testPassword)
+	s.Routes(NewAuth(testPassword)).ServeHTTP(rec, req)
 	var got []map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
@@ -196,7 +202,7 @@ def main(config):
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	s.Routes().ServeHTTP(rec, httptest.NewRequest("GET", "/api/apps/execute", nil))
+	s.Routes(NewAuth(testPassword)).ServeHTTP(rec, httptest.NewRequest("GET", "/api/apps/execute", nil))
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "image/webp" {
 		t.Fatalf("status %d, type %q, body %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}

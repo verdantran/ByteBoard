@@ -28,8 +28,13 @@ func main() {
 		os.Exit(1)
 	}
 
+	auth := NewAuth(os.Getenv("ADMIN_PASSWORD"))
+	if !auth.Enabled() {
+		slog.Warn("ADMIN_PASSWORD not set: rescan, config and other admin endpoints are disabled")
+	}
+
 	mux := http.NewServeMux()
-	mux.Handle("/api/", srv.Routes())
+	mux.Handle("/api/", srv.Routes(auth))
 	if info, err := os.Stat("public"); err == nil && info.IsDir() {
 		mux.Handle("/", http.FileServer(http.Dir("public")))
 	}
