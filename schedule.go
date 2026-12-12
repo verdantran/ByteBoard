@@ -67,12 +67,19 @@ type Display struct {
 	// Transition is "random", "none" or one of transitionStyles.
 	Transition   string `json:"transition"`
 	TransitionMs int    `json:"transitionMs"`
+	// Splash is the animation the matrix plays while it starts up: one of
+	// splashStyles or "random". The matrix keeps it, so it applies from the
+	// next boot, and plays a preview when it changes.
+	Splash string `json:"splash"`
 }
 
-var transitionStyles = []string{"crossfade", "push", "slide", "dissolve"}
+var (
+	transitionStyles = []string{"crossfade", "push", "slide", "dissolve"}
+	splashStyles     = []string{"plasma", "greyscale", "ripples", "starfield", "fire"}
+)
 
 func defaultDisplay() Display {
-	return Display{DwellSeconds: 10, MaxHoldSeconds: 60, Transition: "random", TransitionMs: 500}
+	return Display{DwellSeconds: 10, MaxHoldSeconds: 60, Transition: "random", TransitionMs: 500, Splash: "plasma"}
 }
 
 func defaultSettings() Settings {
@@ -98,6 +105,9 @@ func (d Display) validate() error {
 	}
 	if d.TransitionMs < 0 || d.TransitionMs > 3000 {
 		return errors.New("Transition length must be 0 to 3000 ms.")
+	}
+	if d.Splash != "random" && !slices.Contains(splashStyles, d.Splash) {
+		return errors.New("Unknown splash style.")
 	}
 	return nil
 }

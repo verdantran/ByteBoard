@@ -94,6 +94,18 @@
           <input class="input mono" id="transition-ms" type="number" min="0" max="3000" step="50" required>
         </div>
       </div>
+      <div class="field">
+        <label for="splash">Start-up animation</label>
+        <select class="input" id="splash">
+          <option value="plasma">Plasma</option>
+          <option value="greyscale">Greyscale plasma</option>
+          <option value="ripples">Ripples</option>
+          <option value="starfield">Starfield</option>
+          <option value="fire">Fire</option>
+          <option value="random">Random, each start</option>
+        </select>
+        <span class="hint">Plays while the matrix starts up, ending with a padlock: green when its connection is secure, red when it isn't. A paired matrix plays a preview when you save a new one.</span>
+      </div>
     </div>
   </div>
 

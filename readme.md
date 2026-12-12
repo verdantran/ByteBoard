@@ -37,7 +37,10 @@ The matrix learns its brightness from the `X-Brightness` header on every image r
 firmware fades to it over two seconds. Set `TZ` so the times match your clock.
 
 Settings also hold **playback**: how long each app stays on the matrix (an animation always plays through once
-first), the longest an animation's first loop may hold it, and the transition between apps.
+first), the longest an animation's first loop may hold it, the transition between apps, and the **start-up
+animation** (plasma, greyscale plasma, ripples, starfield, fire or random). The start-up animation ends with a
+padlock showing whether the matrix's connection is secure; a paired matrix keeps the choice for its next start and
+plays a preview when it changes.
 
 ## Devices
 
@@ -85,7 +88,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | POST | `/api/routines` | ✓ | Creates a routine: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}` |
 | PUT / DELETE | `/api/routines/{id}` | ✓ | Changes or deletes a routine |
 | GET | `/api/settings` | | Brightness, quiet hours and playback |
-| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000}}`. Sections left out keep their saved values. |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Sections left out keep their saved values. |
 | GET | `/api/devices` | ✓ | Paired devices: name, online, last seen, address, firmware, MAC and whether it has the latest settings |
 | POST | `/api/devices` | ✓ | `{"name"}` → pairs a device; the response holds its token, which is never shown again |
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |

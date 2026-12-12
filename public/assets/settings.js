@@ -23,6 +23,7 @@ function values() {
       maxHoldSeconds: Number($('#max-hold').value),
       transition: $('#transition').value,
       transitionMs: Number($('#transition-ms').value),
+      splash: $('#splash').value,
     },
   };
 }
@@ -37,6 +38,7 @@ function fill(st) {
   $('#max-hold').value = st.display.maxHoldSeconds;
   $('#transition').value = st.display.transition;
   $('#transition-ms').value = st.display.transitionMs;
+  $('#splash').value = st.display.splash;
   sync();
 }
 
@@ -101,7 +103,7 @@ $('#brightness').addEventListener('input', () => { previewing = 'normal'; sync()
 $('#quiet-brightness').addEventListener('input', () => { previewing = 'quiet'; sync(); });
 $('#quiet-brightness').addEventListener('focus', () => { previewing = 'quiet'; sync(); });
 $('#brightness').addEventListener('focus', () => { previewing = 'normal'; sync(); });
-for (const id of ['#quiet', '#quiet-start', '#quiet-end', '#dwell', '#max-hold', '#transition', '#transition-ms']) $(id).addEventListener('input', sync);
+for (const id of ['#quiet', '#quiet-start', '#quiet-end', '#dwell', '#max-hold', '#transition', '#transition-ms', '#splash']) $(id).addEventListener('input', sync);
 
 $('#discard').addEventListener('click', () => { previewing = null; fill(saved); });
 

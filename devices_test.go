@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -143,7 +144,7 @@ func TestDeviceEvents(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("events request was not woken by a settings change")
 	}
-	want := Display{DwellSeconds: 20, MaxHoldSeconds: 90, Transition: "dissolve", TransitionMs: 800}
+	want := Display{DwellSeconds: 20, MaxHoldSeconds: 90, Transition: "dissolve", TransitionMs: 800, Splash: "plasma"}
 	if second.Version <= first.Version || second.Brightness != 60 || second.Display != want {
 		t.Fatalf("after settings: %+v", second)
 	}
@@ -223,10 +224,33 @@ func TestDisplayValidation(t *testing.T) {
 		`{"dwellSeconds":120,"maxHoldSeconds":60,"transition":"random","transitionMs":500}`,
 		`{"dwellSeconds":10,"maxHoldSeconds":60,"transition":"spin","transitionMs":500}`,
 		`{"dwellSeconds":10,"maxHoldSeconds":60,"transition":"none","transitionMs":-1}`,
+		`{"dwellSeconds":10,"maxHoldSeconds":60,"transition":"none","transitionMs":500,"splash":"lava"}`,
 	} {
 		if rec := do(h, "PUT", "/api/settings", base+d+"}", bearer); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: %d", d, rec.Code)
 		}
+	}
+}
+
+func TestSplashSetting(t *testing.T) {
+	_, h, _ := storeServer(t, nil)
+	if got := decode[Settings](t, do(h, "GET", "/api/settings", "", nil)); got.Display.Splash != "plasma" {
+		t.Fatalf("default splash = %q", got.Display.Splash)
+	}
+	body := `{"display":{"dwellSeconds":10,"maxHoldSeconds":60,"transition":"random","transitionMs":500,"splash":"fire"}}`
+	if rec := do(h, "PUT", "/api/settings", body, bearer); rec.Code != http.StatusOK {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body)
+	}
+	if got := decode[Settings](t, do(h, "GET", "/api/settings", "", nil)); got.Display.Splash != "fire" || got.Brightness != 30 {
+		t.Fatalf("after PUT: %+v", got)
+	}
+	// Settings saved before splash existed load with the default.
+	var st Settings = defaultSettings()
+	if err := json.Unmarshal([]byte(`{"brightness":40,"display":{"dwellSeconds":15,"maxHoldSeconds":60,"transition":"push","transitionMs":500}}`), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Display.Splash != "plasma" || st.Display.DwellSeconds != 15 {
+		t.Fatalf("old settings = %+v", st.Display)
 	}
 }
 

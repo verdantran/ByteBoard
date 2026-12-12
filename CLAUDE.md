@@ -64,8 +64,9 @@ The matrix runs ByteBoard's hdk firmware (`../hdk`). Changing anything below nee
 - **Paired:** HTTPS to `TLS_PORT`, pinning the server's certificate, with `Authorization: Bearer bbd_…`,
   `X-Firmware-Version` and `X-Device-MAC` on every request.
   - `GET /api/device/events?v=<version>` (no `v` on first call): JSON `{"version", "brightness", "display":
-    {"dwellSeconds", "maxHoldSeconds", "transition", "transitionMs"}, "advance"}`. Held up to 25 s when nothing has
-    changed. A change in `advance` means fetch the next image now. Transition names match the firmware's effects.
+    {"dwellSeconds", "maxHoldSeconds", "transition", "transitionMs", "splash"}, "advance"}`. Held up to 25 s when
+    nothing has changed. A change in `advance` means fetch the next image now. Transition and splash names match the
+    firmware's effects (`splashStyles` here, `effects_splash_from_name` there); adding one needs both sides.
   - `GET /api/device/next`: WebP (or `204`) plus `X-Brightness` and `X-App-Id`, like `/api/apps/execute`.
   - `401` means the token was revoked; `403` means the request wasn't over TLS.
 
