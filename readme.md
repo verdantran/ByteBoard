@@ -112,3 +112,16 @@ To build both architectures and push them to your own registry in one step, repl
 ```
 docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/matrix-api:latest --push .
 ```
+
+## Third-party software
+
+| Software | Used for | Licence |
+|---|---|---|
+| [pixlet](https://github.com/tidbyt/pixlet) v0.29.1 | Renders `.star` apps; the binary is bundled in the Docker image | [Apache License 2.0](https://github.com/tidbyt/pixlet/blob/main/LICENSE.txt) |
+
+The Docker image includes pixlet's licence at `/usr/share/doc/pixlet/LICENSE.txt`. Apps installed from a repository
+keep that repository's licence; [tidbyt/community](https://github.com/tidbyt/community) is Apache 2.0.
+
+ByteBoard is an independent project. It is not made by, affiliated with or endorsed by Tidbyt. "Tidbyt" and "pixlet" are
+used here only to describe compatibility and where code comes from.
+
