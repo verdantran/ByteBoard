@@ -1,6 +1,7 @@
 import { api, $, h, toast, busy, replay, loginURL, icons, fmtAgo, whenVisible, limiter, retryText } from './common.js';
 import { Matrix, scenes } from './led.js';
 import { applyBrightness } from './schedule.js';
+import { setNav } from './shell.js';
 
 const hero = new Matrix($('#hero'));
 const queue = limiter(3);
@@ -18,8 +19,9 @@ function setupButtons() {
   $('#skip').innerHTML = icons.skip + '<span class="label">Skip to next</span>';
   $('#skip').addEventListener('click', skip);
   $('#rescan').addEventListener('click', rescan);
-  $('#signout').addEventListener('click', async () => {
-    await api('/api/logout', { method: 'POST' }).catch(() => {});
+  // shell.js signs out; this page carries on, read-only.
+  document.addEventListener('byteboard:signout', (e) => {
+    e.preventDefault();
     toast('Signed out');
     refresh();
   });
@@ -70,13 +72,9 @@ function renderHeader() {
   $('#live').classList.remove('off');
   $('#live-text').textContent = 'Online · :' + (location.port || (location.protocol === 'https:' ? 443 : 80));
   const admin = a.enabled;
-  $('#add').hidden = !admin || !status.canInstall;
+  setNav(a, status.canInstall);
   $('#rescan').hidden = !admin;
   $('#skip').hidden = !admin;
-  $('#signin').hidden = !admin || a.authenticated;
-  $('#signout').hidden = !a.authenticated;
-  $('#routines').hidden = !a.authenticated;
-  $('#settings').hidden = !a.authenticated;
   const sch = status.schedule;
   const bright = $('#bright');
   bright.hidden = false;
@@ -104,7 +102,10 @@ async function renderHero() {
   }
   const running = status.schedule.active.map((x) => x.name).join(' + ');
   $('#kicker').textContent = running ? `Now showing · ${running}` : 'Now showing';
-  $('#now-name').textContent = cur.name;
+  if ($('#now-name').textContent !== cur.name) {
+    $('#now-name').textContent = cur.name;
+    replay($('#now-name'), 'resolve');
+  }
   $('#now-path').textContent = cur.source === 'builtin' ? 'Sent from the dashboard · the rotation carries on after it' : cur.id;
   if (shownAt !== status.renderedAt) {
     const first = shownAt === null;
@@ -143,6 +144,7 @@ function renderChips(cur) {
 function renderStats() {
   $('#stat-rotation').textContent = status.inRotation;
   $('#stat-failed').textContent = status.failed;
+  $('#stat-failed').parentElement.classList.toggle('bad', status.failed > 0);
   if (status.current) {
     $('#stat-render').textContent = status.renderMs < 1000 ? status.renderMs + 'ms' : (status.renderMs / 1000).toFixed(1) + 's';
     $('#stat-render-label').textContent = 'render · ' + fmtAgo(status.renderedAt);
@@ -162,6 +164,11 @@ function tileFor(app, n) {
       h('span', {}, h('span.tile-name', { text: app.name }), h('span.tile-path', { text: app.id })),
       label));
   const matrix = new Matrix(m, { fps: 10 });
+  // Opening an app: this tile's matrix, not the big one, becomes the app page's.
+  el.addEventListener('click', () => {
+    $('.hero-display .bezel').style.viewTransitionName = 'none';
+    m.style.viewTransitionName = 'matrix';
+  });
   const t = { el, matrix, label, loaded: false };
   whenVisible(el, () => loadPreview(app, t));
   return t;
@@ -444,6 +451,12 @@ async function refresh() {
     $('#live-text').textContent = 'Offline';
   }
 }
+
+// Back from an app page without a reload: the big matrix is the travelling one again.
+addEventListener('pageshow', () => {
+  $('.hero-display .bezel').style.viewTransitionName = '';
+  for (const t of tiles.values()) t.matrix.el.style.viewTransitionName = '';
+});
 
 setupButtons();
 setupMessage();
