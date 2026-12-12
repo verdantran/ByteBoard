@@ -107,20 +107,29 @@ function renderApps() {
   renderSelection();
 }
 
+// Previewing runs the app's code on the server, so it only happens when asked:
+// per tile, or for every tile once someone accepts the risks (stored per browser).
+const AUTO_KEY = 'byteboard.autoPreview';
+const autoPreview = () => localStorage.getItem(AUTO_KEY) === 'on';
+
 function tileFor(a) {
   let t = tiles.get(listing.commit + a.dir);
   if (t) { syncTile(a, t); return t; }
   const m = h('div.matrix');
   const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4A4A52; transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
   const sub = h('span.tile-path', { text: a.dir });
-  const el = h('button.tile', { type: 'button', 'aria-pressed': 'false', style: 'padding: 8px 8px 12px; gap: 10px; background: var(--sunken)' },
-    m,
+  const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
+  const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
+  const el = h('div.tile.repo-tile', {},
+    select,
+    h('div', { style: 'position: relative' }, m, preview),
     h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
       h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), sub)));
-  t = { el, matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
+  t = { el, select, preview, matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
-  el.addEventListener('click', () => toggle(a, t));
-  whenVisible(el, () => loadPreview(a, t));
+  select.addEventListener('click', () => toggle(a, t));
+  preview.addEventListener('click', () => loadPreview(a, t));
+  whenVisible(el, () => { if (autoPreview()) loadPreview(a, t); });
   syncTile(a, t);
   return t;
 }
@@ -128,6 +137,10 @@ function tileFor(a) {
 async function loadPreview(a, t) {
   if (t.loaded) return;
   t.loaded = true;
+  t.preview.hidden = true;
+  if (t.state === 'idle' || t.state === 'installed') {
+    t.matrix.setPixels(scenes.loading());
+  }
   const q = new URLSearchParams({ repo: listing.owner + '/' + listing.repo, commit: listing.commit, dir: a.dir });
   try {
     const blob = await queue(() => api('/api/sources/preview?' + q));
@@ -139,17 +152,48 @@ async function loadPreview(a, t) {
   }
 }
 
+function previewVisible() {
+  for (const [key, t] of tiles) {
+    if (!key.startsWith(listing.commit) || t.loaded || !t.el.isConnected) continue;
+    const r = t.el.getBoundingClientRect();
+    if (r.bottom > -200 && r.top < innerHeight + 200) loadPreview(listing.apps.find((a) => listing.commit + a.dir === key), t);
+  }
+}
+
 function syncTile(a, t) {
   const on = selected.has(a.dir);
-  t.el.setAttribute('aria-pressed', String(on));
-  t.el.disabled = t.state === 'installed' || t.state === 'added' || t.state === 'testing';
+  t.select.setAttribute('aria-pressed', String(on));
+  t.select.disabled = t.state === 'installed' || t.state === 'added' || t.state === 'testing';
   t.el.style.borderColor = t.state === 'added' || t.state === 'installed' ? '#1F5C43' : t.state === 'failed' ? '#5C2420' : on ? 'var(--accent)' : '';
   t.el.style.boxShadow = on ? '0 0 0 4px rgba(255, 176, 32, .13)' : '';
   t.box.style.background = on ? 'var(--accent)' : 'transparent';
   t.box.style.borderColor = on ? 'var(--accent)' : '#4A4A52';
   t.box.innerHTML = on ? icons.check.replace('currentColor', '#0A0A0B').replace('width="16" height="16"', 'width="12" height="12"') : '';
+  if (t.state !== 'idle' && t.state !== 'installed') t.preview.hidden = true;
   if (t.state === 'installed') t.sub.textContent = 'Installed';
 }
+
+// --- the "always preview" setting
+
+const autoToggle = $('#auto-preview');
+const dialog = $('#risk-dialog');
+autoToggle.checked = autoPreview();
+autoToggle.addEventListener('change', () => {
+  if (!autoToggle.checked) {
+    localStorage.removeItem(AUTO_KEY);
+    toast('Previews now run only when you click Preview');
+    return;
+  }
+  autoToggle.checked = false; // only on once the risks are accepted
+  dialog.showModal();
+});
+dialog.addEventListener('close', () => {
+  if (dialog.returnValue !== 'accept') return;
+  localStorage.setItem(AUTO_KEY, 'on');
+  autoToggle.checked = true;
+  toast('Previews will run automatically in this browser');
+  if (listing) previewVisible();
+});
 
 function toggle(a, t) {
   if (selected.has(a.dir)) selected.delete(a.dir); else selected.add(a.dir);
@@ -209,7 +253,15 @@ $('#install').addEventListener('click', async () => {
     toast(e.message, { bad: true, ms: 6000 });
     for (const d of dirs) {
       const t = tiles.get(listing.commit + d);
-      if (t) { t.scan?.remove(); t.state = 'idle'; t.loaded = false; loadPreview(byDir.get(d), t); syncTile(byDir.get(d), t); }
+      if (t) {
+        t.scan?.remove();
+        t.state = 'idle';
+        t.loaded = false;
+        t.preview.hidden = false;
+        t.matrix.setPixels(new Uint8ClampedArray(64 * 32 * 4));
+        syncTile(byDir.get(d), t);
+        if (autoPreview()) loadPreview(byDir.get(d), t);
+      }
     }
   } finally {
     fill.remove();

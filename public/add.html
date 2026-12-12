@@ -52,6 +52,10 @@
     <div id="results" hidden style="display: flex; flex-direction: column; gap: 20px">
       <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">
         <span class="muted" style="font-size: 14px" id="summary"></span>
+        <label class="switch" title="Previewing an app runs its code on this server">
+          <input type="checkbox" id="auto-preview" role="switch">
+          Always run previews
+        </label>
         <div style="position: relative; flex: 0 1 280px">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8A8A92" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="position: absolute; left: 12px; top: 14px"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input class="input" id="search" type="search" aria-label="Search apps" placeholder="Search apps" style="padding-left: 36px; font-size: 14px">
@@ -92,5 +96,22 @@
 
 </div>
 </div>
+
+<dialog id="risk-dialog" aria-labelledby="risk-title">
+  <form method="dialog">
+    <h2 id="risk-title">Run previews automatically?</h2>
+    <p class="muted" style="margin: 0; font-size: 14px">A preview runs the app’s code on this server. With this on, every app you scroll past is downloaded and run, including apps you haven’t chosen and code you haven’t read.</p>
+    <ul>
+      <li>Apps can <b>make requests to the internet and to devices on your network</b>, such as your router, NAS or smart-home hub.</li>
+      <li>A badly behaved app can <b>slow the server down</b> for up to the 30-second render limit.</li>
+      <li>Any repository you browse can do this, not just yours, so only turn it on if you <b>trust the repositories you browse</b>.</li>
+    </ul>
+    <p class="faint" style="margin: 0; font-size: 13px">Saved in this browser only. Turn it off any time with the same switch.</p>
+    <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+      <button class="btn ghost" value="cancel" autofocus>Keep asking</button>
+      <button class="btn primary" value="accept">I understand, run them</button>
+    </div>
+  </form>
+</dialog>
 </body>
 </html>

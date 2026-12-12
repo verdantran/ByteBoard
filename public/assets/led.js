@@ -95,6 +95,7 @@ export const scenes = {
   testing: () => scene([{ t: 'TESTING', y: 13, c: ACCENT }]),
   added: () => scene([{ t: 'ADDED', s: 2, y: 9, c: '#3DDC97' }]),
   failed: () => scene([{ t: 'FAILED', y: 13, c: '#FF5A4E' }]),
+  loading: () => scene([{ t: 'LOADING', f: '3', y: 14, c: '#8A8A92' }]),
   noPreview: () => scene([{ t: 'NO PREVIEW', f: '3', y: 14, c: '#8A8A92' }]),
   lock(state) {
     const c = state === 'open' ? '#3DDC97' : state === 'wrong' ? '#FF5A4E' : ACCENT;
