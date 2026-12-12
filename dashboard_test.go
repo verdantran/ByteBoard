@@ -360,3 +360,60 @@ func TestParseManifest(t *testing.T) {
 		t.Fatalf("parseManifest = %+v", m)
 	}
 }
+
+func TestInstallCopiesLoadedAssets(t *testing.T) {
+	dir, dataDir := t.TempDir(), t.TempDir()
+	st, _ := OpenStore(dataDir)
+	gh := fakeGitHub(t, map[string]string{
+		"apps/clock/clock.star": `load("render.star", "render")
+load("images/hand@2x.png", HAND = "file")
+load( "images/deep/tick.gif", TICK = "file")
+load("helper.star", "helper")
+load("../secret.json", S = "file")
+load("/etc/passwd", P = "file")
+`,
+		"apps/clock/manifest.yaml":        "name: Clock\nfileName: clock.star\n",
+		"apps/clock/helper.star":          "def helper(): pass",
+		"apps/clock/images/hand@2x.png":   "PNG-hand",
+		"apps/clock/images/deep/tick.gif": "GIF-tick",
+		"apps/clock/images/unused.png":    "PNG-unused",
+		"apps/clock/locales/en.json":      "{}",
+		"apps/clock/clock.gif":            "screenshot",
+		"apps/secret.json":                "outside the app",
+		"apps/clock/images/notes.md":      "not data",
+	})
+	// helper.star has no main(), like a real helper module: rendering it
+	// alone fails, so only the manifest's fileName may be test-rendered.
+	s, err := NewServer(dir, fakeRenderer{fail: map[string]bool{"helper.star": true}}, WithStore(st), WithGitHub(gh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Routes(NewAuth(testPassword))
+	if rec := do(h, "POST", "/api/sources/browse", `{"repo":"me/apps","ref":"main"}`, bearer); rec.Code != http.StatusOK {
+		t.Fatalf("browse: %d %s", rec.Code, rec.Body)
+	}
+	body := `{"repo":"me/apps","ref":"main","commit":"` + testSHA + `","apps":["apps/clock"]}`
+	res := decode[struct {
+		Results []installResult `json:"results"`
+	}](t, do(h, "POST", "/api/sources/install", body, bearer))
+	if len(res.Results) != 1 || !res.Results[0].OK {
+		t.Fatalf("install = %+v", res.Results)
+	}
+	app := filepath.Join(dataDir, githubDir, "me", "apps", "apps", "clock")
+	for f, want := range map[string]string{"images/hand@2x.png": "PNG-hand", "images/deep/tick.gif": "GIF-tick", "helper.star": "def helper(): pass"} {
+		got, err := os.ReadFile(filepath.Join(app, filepath.FromSlash(f)))
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q, %v", f, got, err)
+		}
+	}
+	for _, f := range []string{"images/unused.png", "locales/en.json", "clock.gif", "images/notes.md", "../secret.json"} {
+		if _, err := os.Stat(filepath.Join(app, filepath.FromSlash(f))); !os.IsNotExist(err) {
+			t.Fatalf("%s was copied", f)
+		}
+	}
+	// Only the app itself is in the rotation: not its helper, nor anything
+	// under images/.
+	if apps := decode[[]appView](t, do(h, "GET", "/api/apps", "", nil)); len(apps) != 1 || apps[0].ID != "github/me/apps/apps/clock/clock.star" {
+		t.Fatalf("apps = %+v", apps)
+	}
+}

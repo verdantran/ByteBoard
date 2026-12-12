@@ -49,6 +49,7 @@ type Server struct {
 	previews   map[string]cachedImage // module ID -> recent preview
 	repoPrev   map[string]cachedImage // commit/dir -> preview of an app not yet installed
 	manifests  map[string]manifestView
+	traits     map[string]appTraits
 	catalogs   map[string]*catalogBuild
 	schemas    map[string]json.RawMessage
 	trees      map[string]treeListing // repository listings per commit
@@ -93,6 +94,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		schemas:    map[string]json.RawMessage{},
 		trees:      map[string]treeListing{},
 		manifests:  map[string]manifestView{},
+		traits:     map[string]appTraits{},
 		catalogs:   map[string]*catalogBuild{},
 		previewSem: make(chan struct{}, 2),
 		auth:       NewAuth(""),
@@ -377,6 +379,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("DELETE /api/sources/saved", auth.Require(s.handleForgetRepo))
 	mux.HandleFunc("GET /api/sources/preview", auth.Require(s.handleRepoPreview))
 	mux.HandleFunc("GET /api/sources/manifest", auth.Require(s.handleRepoManifest))
+	mux.HandleFunc("GET /api/sources/traits", auth.Require(s.handleRepoTraits))
 	mux.HandleFunc("GET /api/sources/catalog", auth.Require(s.handleRepoCatalog))
 	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))
 	mux.HandleFunc("POST /api/sources/update", auth.Require(s.handleUpdate))

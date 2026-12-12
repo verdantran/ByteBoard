@@ -16,7 +16,7 @@ Apps you add and config you save live in the data folder (`DATA_DIR`), not in `s
 data/
   config-overrides.json      saved config, by app id (wins over a config.json next to the app)
   sources.json               repositories apps were added from, pinned to a commit
-  github/<owner>/<repo>/...  apps added from GitHub (.star files and manifest.yaml only)
+  github/<owner>/<repo>/...  apps added from GitHub (.star files, manifest.yaml, and the images or data files the code loads)
   uploads/<name>-<id>/...    uploaded apps
 ```
 
@@ -80,7 +80,8 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | POST | `/api/sources/browse` | ✓ | `{"repo": "owner/repo", "ref": "main"}` → the apps in a GitHub repository |
 | GET | `/api/sources/preview?repo=&commit=&dir=` | ✓ | Renders an app from a repository without adding it |
 | GET | `/api/sources/manifest?repo=&commit=&dir=` | ✓ | An app's name, summary, description and author from its `manifest.yaml` (runs nothing) |
-| POST | `/api/sources/install` | ✓ | `{"repo", "ref", "commit", "apps": [dirs]}` → adds apps, each after a test render |
+| GET | `/api/sources/traits?repo=&commit=&dir=` | ✓ | What an app does, read from its `.star` files as text (runs nothing): `network` and the `hosts` named in its code, `sends` (POST/PUT/PATCH/DELETE), `settings` count, `location`, `account` (asks for a key, token or sign-in), `secret` (uses a bundled encrypted key), `animated` |
+| POST | `/api/sources/install` | ✓ | `{"repo", "ref", "commit", "apps": [dirs]}` → adds apps, each after a test render of its main file, copying the images and data files its code loads |
 | GET | `/api/sources` | ✓ | Repositories apps were added from |
 | POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's apps to the latest commit of its branch |
 | POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → adds an uploaded app |

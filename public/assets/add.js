@@ -4,6 +4,7 @@ import { Matrix, scenes } from './led.js';
 const PAGE = 24;
 const queue = limiter(2); // previews fetch from GitHub and render, so go gently
 const describe = limiter(6); // manifests are small text files
+const inspect = limiter(4);  // reading an app's code as text
 let listing = null;       // the last browse result
 let catalog = null;       // categories and descriptions for every app in it
 let category = 'all';
@@ -224,6 +225,7 @@ function tileFor(a) {
   const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4A4A52; transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
   const sub = h('span.tile-path', { text: a.dir });
   const desc = h('span.tile-desc');
+  const traits = h('span.traits', { hidden: true });
   const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
   const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
   const shot = a.image ? screenshot(a, m, preview) : null;
@@ -231,13 +233,15 @@ function tileFor(a) {
     select,
     h('div', { style: 'position: relative' }, m, preview),
     h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
-      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, sub)));
-  t = { el, select, preview, shot, desc, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
+      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, traits, sub)));
+  t = { el, select, preview, shot, desc, traits, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
   select.addEventListener('click', () => toggle(a, t));
   preview.addEventListener('click', () => confirmPreview(() => loadPreview(a, t)));
+  traits.addEventListener('click', () => select.click()); // the badges sit above the select overlay for their tooltips
   whenVisible(el, () => {
     loadManifest(a, t);
+    loadTraits(a, t);
     if (autoPreview()) loadPreview(a, t);
   });
   syncTile(a, t);
@@ -324,6 +328,57 @@ function showManifest(a, t) {
   t.desc.hidden = !text;
   t.el.title = [m.name || a.name, m.summary && m.summary !== text ? m.summary : '', text, m.author ? 'By ' + m.author : ''].filter(Boolean).join('\n');
   if (m.author && t.state === 'idle') t.sub.textContent = 'by ' + m.author;
+}
+
+// --- traits: what an app does, read from its code as text (none of it runs)
+
+const traitIcon = (paths) => `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+const traitIcons = {
+  internet: traitIcon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>'),
+  offline: traitIcon('<path d="M3 3l18 18"/><path d="M8.5 8.6A7 7 0 0 0 5 18h11"/><path d="M20.5 15.5A4.5 4.5 0 0 0 17 9.6 7 7 0 0 0 10.3 5"/>'),
+  sends: traitIcon('<path d="M12 15V3"/><path d="m7 8 5-5 5 5"/><path d="M5 21h14"/>'),
+  location: traitIcon('<path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z"/><circle cx="12" cy="9" r="2.5"/>'),
+  account: traitIcon('<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m17 6 3 3"/><path d="m14 9 2 2"/>'),
+  secret: traitIcon('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),
+  settings: traitIcon('<path d="M4 6h10"/><path d="M18 6h2"/><circle cx="16" cy="6" r="2"/><path d="M4 18h4"/><path d="M12 18h8"/><circle cx="10" cy="18" r="2"/>'),
+  animated: traitIcon('<path d="m7 4 12 8-12 8z"/>'),
+};
+
+function traitBadges(x) {
+  const out = [];
+  const add = (icon, label, title, warn = false) => out.push({ icon, label, title, warn });
+  if (x.network) {
+    const sites = x.hosts?.length ? 'Sites named in its code: ' + x.hosts.join(', ') + '.' : 'No sites are named in its code; it builds addresses as it runs.';
+    add('internet', 'Internet', 'Fetches data from the internet, so those sites see your server’s address. ' + sites);
+  } else {
+    add('offline', 'Offline', 'Doesn’t use the internet: everything it shows is worked out on your server.');
+  }
+  if (x.sends) add('sends', 'Sends data', 'Sends data to a site (not just fetching), for example a POST request. Check what it sends before adding it.', true);
+  if (x.location) add('location', 'Location', 'Asks for a location in its settings.');
+  if (x.account) add('account', 'Needs key', 'Asks for an API key, token, password or sign-in to a service in its settings.');
+  if (x.secret) add('secret', 'Bundled key', 'Uses a key encrypted for the service the app was written for. ByteBoard can’t decrypt it, so the parts that need it may not work.', true);
+  if (x.settings) add('settings', `${x.settings} setting${x.settings === 1 ? '' : 's'}`, `Has ${x.settings} setting${x.settings === 1 ? '' : 's'} you can change after adding it.`);
+  if (x.animated) add('animated', 'Animated', 'Moves: an animation or scrolling text.');
+  return out;
+}
+
+async function loadTraits(a, t) {
+  if (a.traits === undefined) {
+    a.traits = null;
+    const q = new URLSearchParams({ repo: listing.owner + '/' + listing.repo, commit: listing.commit, dir: a.dir });
+    try {
+      a.traits = await inspect(() => api('/api/sources/traits?' + q));
+    } catch { a.traits = false; }
+  }
+  if (!a.traits) return;
+  const badges = traitBadges(a.traits);
+  t.traits.replaceChildren(...badges.map((b) => {
+    const el = h('span.trait' + (b.warn ? '.warn' : ''), { title: b.title, 'aria-label': b.label + ': ' + b.title });
+    el.innerHTML = traitIcons[b.icon];
+    el.append(b.label);
+    return el;
+  }));
+  t.traits.hidden = !badges.length;
 }
 
 // The first live preview in a browser explains that it runs the app's code.

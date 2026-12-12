@@ -201,6 +201,10 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .remember input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
 
 .tile-desc { font-size: 12.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; }
+.traits { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 1px; position: relative; z-index: 2; pointer-events: auto; cursor: pointer; }
+.trait { display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 6px; border: 1px solid var(--line); background: var(--raised); color: var(--text-2); font-size: 11px; font-weight: 500; white-space: nowrap; cursor: help; }
+.trait svg { flex: none; opacity: .85; }
+.trait.warn { color: var(--accent); border-color: rgba(255, 176, 32, .35); background: rgba(255, 176, 32, .08); }
 
 
 /* Brightness: dimmable matrices fade like the real panel does */

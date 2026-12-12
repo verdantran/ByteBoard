@@ -178,6 +178,8 @@ func (s *Store) WriteFile(rel string, data []byte) error {
 	return s.root.WriteFile(rel, data, 0o644)
 }
 
+func (s *Store) ReadFile(rel string) ([]byte, error) { return s.root.ReadFile(rel) }
+
 func (s *Store) RemoveAll(rel string) error { return s.root.RemoveAll(rel) }
 
 // Rel converts an absolute path inside the store back to a store-relative one.

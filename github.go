@@ -19,6 +19,12 @@ const (
 	maxTreeBytes    = 32 << 20
 	maxAppFileBytes = 512 << 10
 	maxAppFiles     = 20
+
+	// Data files an app loads at run time (images, translations), copied
+	// with it when it's installed. Only files its code loads are fetched.
+	maxAppAssets     = 300
+	maxAppAssetBytes = 16 << 20 // all of one app's assets together
+	maxAssetDirDepth = 3        // images/hands/1.png is 2 below the app
 )
 
 var (
@@ -27,7 +33,8 @@ var (
 	refRe   = regexp.MustCompile(`^[A-Za-z0-9._/-]{1,200}$`)
 	shaRe   = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	// Path segments of app directories and files: no "..", no odd characters.
-	segmentRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
+	// "@" is allowed after the first character for names like closed@2x.png.
+	segmentRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._@-]{0,99}$`)
 )
 
 // GitHub fetches apps from public repositories. It only ever talks to the
@@ -142,6 +149,9 @@ type RepoApp struct {
 	Dir   string   `json:"dir"`
 	Name  string   `json:"name"`
 	Files []string `json:"-"`
+	// Assets are data files under the app's directory (paths relative to
+	// it), which its code may load. Only the ones it does load are copied.
+	Assets map[string]int64 `json:"-"`
 	// Image is a screenshot the repository ships for the app (a path in the
 	// repository), if one can be picked out. Showing it runs no app code.
 	Image string `json:"image,omitempty"`
@@ -171,6 +181,11 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 	files := map[string][]string{}
 	images := map[string][]string{}
 	hasStar := map[string]bool{}
+	type blob struct {
+		path string
+		size int64
+	}
+	var data []blob // candidate assets, assigned to apps below
 	for _, e := range tree.Tree {
 		// Plain files only (mode 100644/100755): no symlinks or submodules.
 		if e.Type != "blob" || (e.Mode != "100644" && e.Mode != "100755") || e.Size > maxAppFileBytes {
@@ -180,6 +195,9 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 		dir = strings.TrimSuffix(dir, "/")
 		if !validAppDir(dir) || !segmentRe.MatchString(file) {
 			continue
+		}
+		if isAssetFile(file) {
+			data = append(data, blob{e.Path, e.Size})
 		}
 		if isPreviewImage(file) && e.Size <= maxPreviewImageBytes {
 			images[dir] = append(images[dir], file)
@@ -194,19 +212,47 @@ func (g *GitHub) ListApps(ctx context.Context, owner, repo, sha string) ([]RepoA
 		}
 	}
 
+	// A data file belongs to the nearest app directory above it.
+	assets := map[string]map[string]int64{}
+	for _, b := range data {
+		d := path.Dir(b.path)
+		for depth := 0; depth <= maxAssetDirDepth && d != "."; depth++ {
+			if hasStar[d] {
+				if assets[d] == nil {
+					assets[d] = map[string]int64{}
+				}
+				assets[d][strings.TrimPrefix(b.path, d+"/")] = b.size
+				break
+			}
+			d = path.Dir(d)
+		}
+	}
+
 	var apps []RepoApp
 	for dir := range hasStar {
 		if len(files[dir]) > maxAppFiles {
 			continue
 		}
-		apps = append(apps, RepoApp{Dir: dir, Name: titleCase(path.Base(dir)), Files: files[dir], Image: pickImage(dir, files[dir], images[dir])})
+		apps = append(apps, RepoApp{Dir: dir, Name: titleCase(path.Base(dir)), Files: files[dir], Assets: assets[dir], Image: pickImage(dir, files[dir], images[dir])})
 	}
 	sort.Slice(apps, func(i, j int) bool { return apps[i].Dir < apps[j].Dir })
 	return apps, tree.Truncated, nil
 }
 
+// isAssetFile is a data file an app may load: images, translations and the
+// like. Never Starlark: a .star file in a subdirectory would be taken for an
+// app of its own.
+func isAssetFile(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".png", ".gif", ".webp", ".jpg", ".jpeg", ".bmp", ".svg",
+		".json", ".yaml", ".yml", ".txt", ".csv":
+		return name != "manifest.yaml"
+	}
+	return false
+}
+
 // wantedAppFile is what we copy from an app directory: its Starlark and the
-// manifest that names it. Anything else stays on GitHub.
+// manifest that names it. Data files it loads are copied separately.
 func wantedAppFile(name string) bool {
 	return path.Ext(name) == ".star" || name == "manifest.yaml"
 }

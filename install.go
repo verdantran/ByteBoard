@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"mime/multipart"
 	"net/http"
 	"path"
@@ -177,7 +178,18 @@ func (s *Server) stageFiles(ctx context.Context, app RepoApp, get func(file stri
 			stars = append(stars, f)
 		}
 	}
-	// Every .star file must render before the app is accepted.
+	if err := s.stageAssets(app, staged, stars, get); err != nil {
+		cleanup()
+		return "", nil, nil, err
+	}
+	// The app must render before it's accepted: its main file, if the
+	// manifest names one that's here (the others are helpers it loads),
+	// otherwise every .star file.
+	if man, err := s.store.ReadFile(filepath.Join(staged, "manifest.yaml")); err == nil {
+		if entry := parseManifest(man).fileName; slices.Contains(stars, entry) {
+			stars = []string{entry}
+		}
+	}
 	var first []byte
 	for _, f := range stars {
 		img, err := s.testRender(ctx, s.store.Abs(filepath.Join(staged, f)))
@@ -190,6 +202,50 @@ func (s *Server) stageFiles(ctx context.Context, app RepoApp, get func(file stri
 		}
 	}
 	return staged, first, cleanup, nil
+}
+
+// loadRe finds the files a Starlark program loads: load("images/a.png", ...).
+var loadRe = regexp.MustCompile(`\bload\(\s*"([^"]{1,300})"`)
+
+// stageAssets copies the data files the app's code loads (and that the
+// repository has under its directory) into staged, next to the code.
+func (s *Server) stageAssets(app RepoApp, staged string, stars []string, get func(string) ([]byte, error)) error {
+	if len(app.Assets) == 0 {
+		return nil
+	}
+	want := map[string]bool{}
+	for _, f := range stars {
+		src, err := s.store.ReadFile(filepath.Join(staged, f))
+		if err != nil {
+			return err
+		}
+		for _, m := range loadRe.FindAllStringSubmatch(string(src), -1) {
+			p := path.Clean(m[1])
+			if _, ok := app.Assets[p]; ok && filepath.IsLocal(p) && validAppDir(p) {
+				want[p] = true
+			}
+		}
+	}
+	if len(want) > maxAppAssets {
+		return fmt.Errorf("the app loads %d files; at most %d are allowed", len(want), maxAppAssets)
+	}
+	var total int64
+	for p := range want {
+		total += app.Assets[p]
+	}
+	if total > maxAppAssetBytes {
+		return fmt.Errorf("the app's files total %d MB; at most %d MB are allowed", total>>20, maxAppAssetBytes>>20)
+	}
+	for _, p := range slices.Sorted(maps.Keys(want)) {
+		data, err := get(p)
+		if err != nil {
+			return fmt.Errorf("downloading %s: %w", p, err)
+		}
+		if err := s.store.WriteFile(filepath.Join(staged, filepath.FromSlash(p)), data); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Server) testRender(ctx context.Context, file string) ([]byte, error) {

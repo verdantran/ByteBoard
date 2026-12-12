@@ -122,6 +122,9 @@ func findInRoot(root ModuleRoot, overrides map[string]json.RawMessage) ([]Module
 			man = loadManifest(filepath.Join(parent, "manifest.yaml"))
 			manifests[parent] = man
 		}
+		if !isEntryPoint(man, parent, d.Name()) {
+			return nil // a helper the app's main file loads
+		}
 
 		modules = append(modules, Module{
 			ID:           id,
@@ -208,6 +211,17 @@ func configValue(v json.RawMessage) string {
 		return s
 	}
 	return string(v)
+}
+
+// isEntryPoint says whether a .star file is an app in its own right. When
+// the manifest names the app's file and that file exists, the directory's
+// other .star files are helpers it loads, not apps.
+func isEntryPoint(man manifest, dir, name string) bool {
+	if man.fileName == "" || man.fileName == name {
+		return true
+	}
+	info, err := os.Lstat(filepath.Join(dir, man.fileName))
+	return err != nil || !info.Mode().IsRegular()
 }
 
 // manifest holds the two fields of a community app's manifest.yaml we use.
