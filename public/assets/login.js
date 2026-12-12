@@ -15,6 +15,7 @@ function show(state) {
 
 async function init() {
   show('locked');
+  $('#remember').checked = localStorage.getItem('byteboard.remember') === 'on';
   try {
     const s = await api('/api/session');
     if (!s.enabled) {
@@ -43,9 +44,11 @@ form.addEventListener('submit', async (e) => {
   const btn = $('#submit');
   busy(btn, true, 'Checking…');
   try {
-    await api('/api/login', { method: 'POST', json: { password: pw.value } });
+    const remember = $('#remember').checked;
+    localStorage.setItem('byteboard.remember', remember ? 'on' : 'off');
+    await api('/api/login', { method: 'POST', json: { password: pw.value, remember } });
     show('open');
-    msg.textContent = 'Signed in for 30 days on this device.';
+    msg.textContent = remember ? 'Signed in for 30 days on this device.' : 'Signed in until you close the browser.';
     msg.style.color = 'var(--ok)';
     btn.classList.add('ok');
     btn.classList.remove('primary');

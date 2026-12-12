@@ -50,7 +50,7 @@ Apps are named by `?id=`.
 | GET | `/api/sources` | ✓ | Repositories apps were added from |
 | POST | `/api/sources/update` | ✓ | `{"repo"}` → updates a repository's apps to the latest commit of its branch |
 | POST | `/api/uploads` | ✓ | Multipart `star` (and optional `config`) → adds an uploaded app |
-| POST | `/api/login` | | `{"password": "..."}` → sets a 30-day session cookie |
+| POST | `/api/login` | | `{"password": "...", "remember": true}` → sets a session cookie: 30 days with `remember`, otherwise until the browser closes (at most 12 hours) |
 | POST | `/api/logout` | | Ends the session |
 | GET | `/api/session` | | `{"enabled": bool, "authenticated": bool}` |
 

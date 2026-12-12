@@ -15,7 +15,8 @@ import (
 
 const (
 	sessionCookie = "bb_session"
-	sessionTTL    = 30 * 24 * time.Hour
+	sessionTTL    = 30 * 24 * time.Hour // "remember me"
+	shortTTL      = 12 * time.Hour      // otherwise: also ends when the browser closes
 	failureDelay  = time.Second
 )
 
@@ -55,7 +56,7 @@ func (a *Auth) checkPassword(pw string) bool {
 	return subtle.ConstantTimeCompare(h[:], a.passwordHash[:]) == 1
 }
 
-func (a *Auth) newSession() (string, error) {
+func (a *Auth) newSession(ttl time.Duration) (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
@@ -70,7 +71,7 @@ func (a *Auth) newSession() (string, error) {
 			delete(a.sessions, t)
 		}
 	}
-	a.sessions[token] = now.Add(sessionTTL)
+	a.sessions[token] = now.Add(ttl)
 	return token, nil
 }
 
@@ -134,6 +135,7 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Password string `json:"password"`
+		Remember bool   `json:"remember"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -154,7 +156,11 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	token, err := a.newSession()
+	ttl := shortTTL
+	if body.Remember {
+		ttl = sessionTTL
+	}
+	token, err := a.newSession(ttl)
 	if err != nil {
 		slog.Error("creating session", "err", err)
 		http.Error(w, "Could not create session.", http.StatusInternalServerError)
@@ -164,7 +170,7 @@ func (a *Auth) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Name:     sessionCookie,
 		Value:    token,
 		Path:     "/",
-		MaxAge:   int(sessionTTL.Seconds()),
+		MaxAge:   maxAge(body.Remember),
 		HttpOnly: true,
 		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
@@ -192,4 +198,13 @@ func (a *Auth) handleLogout(w http.ResponseWriter, r *http.Request) {
 // this browser is signed in.
 func (a *Auth) handleSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"enabled": a.enabled, "authenticated": a.Authenticated(r)})
+}
+
+// maxAge keeps a remembered session's cookie for its lifetime; otherwise the
+// cookie has no expiry, so the browser drops it when it closes.
+func maxAge(remember bool) int {
+	if remember {
+		return int(sessionTTL.Seconds())
+	}
+	return 0
 }
