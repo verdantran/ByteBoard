@@ -269,11 +269,13 @@ function renderPlaylists() {
     return b;
   };
   const pl = activePlaylist();
-  $('#playlist-bar').replaceChildren(
+  // replaceChildren, unlike h(), turns null into the text "null", so leave out what isn't shown.
+  $('#playlist-bar').replaceChildren(...[
     chip('', 'All apps', apps.length),
     ...playlists.playlists.map((p) => chip(p.id, p.name, p.apps.filter((id) => ids.has(id)).length)),
     admin && pl ? h('button.link', { type: 'button', onclick: () => openPlaylist(pl), text: `Edit ${pl.name}` }) : null,
-    admin ? h('button.link', { type: 'button', onclick: () => openPlaylist(null), text: 'New playlist' }) : null);
+    admin ? h('button.link', { type: 'button', onclick: () => openPlaylist(null), text: 'New playlist' }) : null,
+  ].filter(Boolean));
   $('#playlist-note').textContent = status.schedule.active.length && pl
     ? `${pl.name} resumes when the routine ends`
     : 'Choose which apps the matrix plays';
