@@ -1,6 +1,6 @@
-node_modules/
-
 star_modules/*
 output/*
 
 pixlet.*
+/matrix-api
+/ByteBoardAPI
