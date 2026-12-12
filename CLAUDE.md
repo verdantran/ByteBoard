@@ -18,7 +18,6 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - **Trademarks:** Apache 2.0 grants no trademark rights (section 6). Never use "Tidbyt" in the product name, wordmark,
   page titles, image names, repo names or logos, and never imply ByteBoard is official or endorsed. Describing
   compatibility or origin is fine, e.g. "renders pixlet apps" or "based on Tidbyt's open-source hdk".
-- **The name is ByteBoard.** The user chose it deliberately, after considering a rename to PixelBoard. Don't rename it.
 - **Bundled binaries:** anything shipped in the Docker image must ship with its licence. pixlet's `LICENSE.txt` comes
   from the release tarball into `/usr/share/doc/pixlet/`. When you bump the pixlet version in the `Dockerfile`, keep
   the licence extracted, and update the version in the readme's "Third-party software" table.
