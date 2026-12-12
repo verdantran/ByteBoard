@@ -48,6 +48,7 @@ type Server struct {
 	current    *Frame
 	previews   map[string]cachedImage // module ID -> recent preview
 	repoPrev   map[string]cachedImage // commit/dir -> preview of an app not yet installed
+	manifests  map[string]manifestView
 	schemas    map[string]json.RawMessage
 	trees      map[string]treeListing // repository listings per commit
 
@@ -71,6 +72,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		repoPrev:   map[string]cachedImage{},
 		schemas:    map[string]json.RawMessage{},
 		trees:      map[string]treeListing{},
+		manifests:  map[string]manifestView{},
 		previewSem: make(chan struct{}, 2),
 		auth:       NewAuth(""),
 	}
@@ -292,6 +294,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("GET /api/sources", auth.Require(s.handleSources))
 	mux.HandleFunc("POST /api/sources/browse", auth.Require(s.handleBrowse))
 	mux.HandleFunc("GET /api/sources/preview", auth.Require(s.handleRepoPreview))
+	mux.HandleFunc("GET /api/sources/manifest", auth.Require(s.handleRepoManifest))
 	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))
 	mux.HandleFunc("POST /api/sources/update", auth.Require(s.handleUpdate))
 	mux.HandleFunc("POST /api/uploads", auth.Require(s.handleUpload))

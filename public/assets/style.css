@@ -200,3 +200,5 @@ fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .remember { display: flex; align-items: flex-start; gap: 12px; padding: 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .remember input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); cursor: pointer; }
 
+.tile-desc { font-size: 12.5px; line-height: 1.4; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 2px 0; }
+

@@ -214,27 +214,56 @@ func configValue(v json.RawMessage) string {
 type manifest struct {
 	name     string
 	fileName string
+	summary  string
+	desc     string
+	author   string
 }
 
-// loadManifest reads `name:` and `fileName:` from a manifest.yaml. It is a
-// deliberately small line reader rather than a YAML parser: those two keys
-// are always flat strings in pixlet manifests.
+// loadManifest reads a manifest.yaml; see parseManifest.
 func loadManifest(p string) manifest {
 	data, err := os.ReadFile(p)
 	if err != nil || len(data) > 64<<10 {
 		return manifest{}
 	}
-	var m manifest
+	return parseManifest(data)
+}
+
+// parseManifest reads the few top-level fields we use from a pixlet
+// manifest.yaml. Manifests are flat key: value files, so this avoids a YAML
+// dependency; folded (>) and literal (|) values are joined into one line.
+func parseManifest(data []byte) manifest {
+	fields := map[string]string{}
+	var key string
+	var block []string
+	flush := func() {
+		if key != "" {
+			fields[key] = strings.Join(block, " ")
+		}
+		key, block = "", nil
+	}
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	for sc.Scan() {
 		line := sc.Text()
-		if v, ok := strings.CutPrefix(line, "name:"); ok {
-			m.name = unquote(v)
-		} else if v, ok := strings.CutPrefix(line, "fileName:"); ok {
-			m.fileName = unquote(v)
+		if key != "" && (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.TrimSpace(line) == "") {
+			if t := strings.TrimSpace(line); t != "" {
+				block = append(block, t)
+			}
+			continue
+		}
+		flush()
+		k, v, ok := strings.Cut(line, ":")
+		if !ok || strings.HasPrefix(k, " ") || strings.HasPrefix(k, "#") {
+			continue
+		}
+		switch v = strings.TrimSpace(v); v {
+		case ">", ">-", "|", "|-", "":
+			key = k
+		default:
+			fields[k] = unquote(v)
 		}
 	}
-	return m
+	flush()
+	return manifest{name: fields["name"], fileName: fields["fileName"], summary: fields["summary"], desc: fields["desc"], author: fields["author"]}
 }
 
 func unquote(s string) string {

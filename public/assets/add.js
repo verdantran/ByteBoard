@@ -3,6 +3,7 @@ import { Matrix, scenes } from './led.js';
 
 const PAGE = 24;
 const queue = limiter(2); // previews fetch from GitHub and render, so go gently
+const describe = limiter(6); // manifests are small text files
 let listing = null;       // the last browse result
 let shown = PAGE;
 const selected = new Set();
@@ -118,6 +119,7 @@ function tileFor(a) {
   const m = h('div.matrix');
   const box = h('span', { style: 'width: 18px; height: 18px; flex: none; border-radius: 5px; display: grid; place-items: center; border: 1.5px solid #4A4A52; transition: background .15s, border-color .15s', 'aria-hidden': 'true' });
   const sub = h('span.tile-path', { text: a.dir });
+  const desc = h('span.tile-desc');
   const select = h('button.tile-select', { type: 'button', 'aria-pressed': 'false', 'aria-label': `Select ${a.name}` });
   const preview = h('button.btn.small.tile-preview', { type: 'button', 'aria-label': `Preview ${a.name} (runs its code)` }, h('span.label', { text: 'Preview' }));
   const shot = a.image ? screenshot(a, m, preview) : null;
@@ -125,12 +127,15 @@ function tileFor(a) {
     select,
     h('div', { style: 'position: relative' }, m, preview),
     h('span', { style: 'display: flex; align-items: center; gap: 10px; padding: 0 4px; min-width: 0' }, box,
-      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), sub)));
-  t = { el, select, preview, shot, matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
+      h('span', { style: 'display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1' }, h('span.tile-name', { style: 'font-size: 14px', text: a.name }), desc, sub)));
+  t = { el, select, preview, shot, desc, name: el.querySelector('.tile-name'), matrix: new Matrix(m, { fps: 10 }), m, box, sub, state: a.installed ? 'installed' : 'idle', loaded: false };
   tiles.set(listing.commit + a.dir, t);
   select.addEventListener('click', () => toggle(a, t));
-  preview.addEventListener('click', () => loadPreview(a, t));
-  whenVisible(el, () => { if (autoPreview()) loadPreview(a, t); });
+  preview.addEventListener('click', () => confirmPreview(() => loadPreview(a, t)));
+  whenVisible(el, () => {
+    loadManifest(a, t);
+    if (autoPreview()) loadPreview(a, t);
+  });
   syncTile(a, t);
   return t;
 }
@@ -190,6 +195,45 @@ function syncTile(a, t) {
   t.box.innerHTML = on ? icons.check.replace('currentColor', '#0A0A0B').replace('width="16" height="16"', 'width="12" height="12"') : '';
   if (t.state !== 'idle' && t.state !== 'installed') t.preview.hidden = true;
   if (t.state === 'installed') t.sub.textContent = 'Installed';
+}
+
+// Descriptions come from the app's manifest.yaml: plain text, so safe to show.
+async function loadManifest(a, t) {
+  if (a.manifest !== undefined) return showManifest(a, t);
+  a.manifest = null;
+  const q = new URLSearchParams({ repo: listing.owner + '/' + listing.repo, commit: listing.commit, dir: a.dir });
+  try {
+    a.manifest = await describe(() => api('/api/sources/manifest?' + q));
+  } catch { a.manifest = {}; }
+  showManifest(a, t);
+}
+
+function showManifest(a, t) {
+  const m = a.manifest;
+  if (!m) return;
+  if (m.name) {
+    t.name.textContent = m.name;
+    t.select.setAttribute('aria-label', `Select ${m.name}`);
+  }
+  const text = m.desc || m.summary || '';
+  t.desc.textContent = text;
+  t.desc.hidden = !text;
+  t.el.title = [m.name || a.name, m.summary && m.summary !== text ? m.summary : '', text, m.author ? 'By ' + m.author : ''].filter(Boolean).join('\n');
+  if (m.author && t.state === 'idle') t.sub.textContent = 'by ' + m.author;
+}
+
+// The first live preview in a browser explains that it runs the app's code.
+const WARNED_KEY = 'byteboard.previewWarned';
+function confirmPreview(run) {
+  if (localStorage.getItem(WARNED_KEY) || autoPreview()) return run();
+  const d = $('#preview-dialog');
+  d.addEventListener('close', () => {
+    if (d.returnValue !== 'accept') return;
+    localStorage.setItem(WARNED_KEY, '1');
+    run();
+  }, { once: true });
+  d.returnValue = '';
+  d.showModal();
 }
 
 // --- the "always preview" setting

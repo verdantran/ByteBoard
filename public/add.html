@@ -106,14 +106,26 @@
     <h2 id="risk-title">Run previews automatically?</h2>
     <p class="muted" style="margin: 0; font-size: 14px">A preview runs the app’s code on this server. With this on, every app you scroll past is downloaded and run, including apps you haven’t chosen and code you haven’t read.</p>
     <ul>
-      <li>Apps can <b>make requests to the internet and to devices on your network</b>, such as your router, NAS or smart-home hub.</li>
+      <li>Apps can <b>make requests to the internet and to devices on your network</b>.</li>
       <li>A badly behaved app can <b>slow the server down</b> for up to the 30-second render limit.</li>
       <li>Any repository you browse can do this, not just yours, so only turn it on if you <b>trust the repositories you browse</b>.</li>
     </ul>
     <p class="faint" style="margin: 0; font-size: 13px">Saved in this browser only. Turn it off any time with the same switch.</p>
     <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
-      <button class="btn ghost" value="cancel" autofocus>Keep asking</button>
+      <button class="btn ghost" value="cancel" autofocus>Keep automatic preview off</button>
       <button class="btn primary" value="accept">I understand, run them</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="preview-dialog" aria-labelledby="preview-title">
+  <form method="dialog">
+    <h2 id="preview-title">Previewing runs the app</h2>
+    <p class="muted" style="margin: 0; font-size: 14px">To draw a preview, the server downloads this app and runs its code. Apps can make requests to the internet and to devices on your network, so only preview apps from sources you trust.</p>
+    <p class="faint" style="margin: 0; font-size: 13px">You’ll only see this once in this browser. Screenshots and descriptions on the tiles never run anything.</p>
+    <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap">
+      <button class="btn ghost" value="cancel" autofocus>Cancel</button>
+      <button class="btn primary" value="accept">Run preview</button>
     </div>
   </form>
 </dialog>

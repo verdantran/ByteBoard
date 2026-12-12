@@ -240,6 +240,14 @@ func TestInstallFromGitHub(t *testing.T) {
 		t.Fatalf("browse = %+v", b)
 	}
 
+	mrec := do(h, "GET", "/api/sources/manifest?repo=me/apps&commit="+testSHA+"&dir=apps/bigclock", "", bearer)
+	if mv := decode[manifestView](t, mrec); mv.Name != "Big Clock" {
+		t.Fatalf("manifest = %d %s", mrec.Code, mrec.Body)
+	}
+	if rec := do(h, "GET", "/api/sources/manifest?repo=me/apps&commit="+testSHA+"&dir=apps/bigclock", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous manifest: %d", rec.Code)
+	}
+
 	body := `{"repo":"me/apps","ref":"main","commit":"` + testSHA + `","apps":["apps/bigclock","apps/broken","../../etc"]}`
 	res := decode[struct {
 		Results []installResult `json:"results"`
@@ -330,5 +338,12 @@ func TestPickImage(t *testing.T) {
 		if got := pickImage(c.dir, c.files, c.imgs); got != c.want {
 			t.Errorf("pickImage(%s, %v) = %q, want %q", c.dir, c.imgs, got, c.want)
 		}
+	}
+}
+
+func TestParseManifest(t *testing.T) {
+	m := parseManifest([]byte("---\nid: x\nname: \"Air Quality\"\nsummary: Monitor air\ndesc: >-\n  Monitor your local\n  air quality.\nauthor: Someone\nfileName: air_quality.star\n"))
+	if m.name != "Air Quality" || m.summary != "Monitor air" || m.desc != "Monitor your local air quality." || m.author != "Someone" || m.fileName != "air_quality.star" {
+		t.Fatalf("parseManifest = %+v", m)
 	}
 }

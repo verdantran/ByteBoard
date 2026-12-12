@@ -199,6 +199,73 @@ func (s *Server) testRender(ctx context.Context, file string) ([]byte, error) {
 	return s.renderer.Render(ctx, Module{ID: "staging", StarFilePath: file})
 }
 
+type manifestView struct {
+	Name    string `json:"name,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Desc    string `json:"desc,omitempty"`
+	Author  string `json:"author,omitempty"`
+}
+
+const maxManifestCache = 2000
+
+// handleRepoManifest describes an app before it is installed, from its
+// manifest.yaml: text only, so reading it runs none of the app's code.
+func (s *Server) handleRepoManifest(w http.ResponseWriter, r *http.Request) {
+	if !s.requireStore(w) {
+		return
+	}
+	q := r.URL.Query()
+	owner, repo, err := ParseRepo(q.Get("repo"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	sha, dir := q.Get("commit"), q.Get("dir")
+	if !shaRe.MatchString(sha) || !validAppDir(dir) {
+		http.Error(w, "Invalid commit or app directory.", http.StatusBadRequest)
+		return
+	}
+	key := owner + "/" + repo + "@" + sha + ":" + dir
+	s.mu.Lock()
+	v, ok := s.manifests[key]
+	s.mu.Unlock()
+	if !ok {
+		// Only fetch manifests the listing knows about.
+		apps, _, err := s.listApps(r.Context(), owner, repo, sha)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		i := slices.IndexFunc(apps, func(a RepoApp) bool { return a.Dir == dir })
+		if i < 0 || !slices.Contains(apps[i].Files, "manifest.yaml") {
+			writeJSON(w, manifestView{})
+			return
+		}
+		data, err := s.github.Fetch(r.Context(), owner, repo, sha, dir+"/manifest.yaml")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadGateway)
+			return
+		}
+		m := parseManifest(data)
+		v = manifestView{Name: m.name, Summary: clip(m.summary, 200), Desc: clip(m.desc, 600), Author: clip(m.author, 100)}
+		s.mu.Lock()
+		if len(s.manifests) >= maxManifestCache {
+			s.manifests = map[string]manifestView{}
+		}
+		s.manifests[key] = v
+		s.mu.Unlock()
+	}
+	w.Header().Set("Cache-Control", "private, max-age=86400") // pinned to a commit, so it never changes
+	writeJSON(w, v)
+}
+
+func clip(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
 // handleRepoPreview renders an app from a repository before it is installed,
 // for the tiles in the Add apps screen. Previews are cached per commit.
 func (s *Server) handleRepoPreview(w http.ResponseWriter, r *http.Request) {
