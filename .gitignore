@@ -4,3 +4,15 @@ __pycache__/
 !enclosure/byteboard_enclosure.stl
 .vscode/
 .DS_Store
+
+# Secrets and local settings: never commit these.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+id_ed25519*
+secrets.*
