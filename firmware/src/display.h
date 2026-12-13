@@ -1,4 +1,5 @@
 // Modified by ByteBoard contributors, 2026: brightness fading; panel size constants; 1% is the dimmest visible level
+// Modified by ByteBoard contributors, 2026: blanking the panel from a button
 
 #pragma once
 
@@ -37,6 +38,14 @@ void display_clear();
 // evenly from DISPLAY_MIN_BRIGHTNESS to DISPLAY_MAX_BRIGHTNESS; 0 turns the
 // panel off. Safe to call from any task.
 void display_set_brightness(int pct);
+
+// How long turning the panel off or back on from a button takes to fade.
+#define DISPLAY_BLANK_FADE_MS 400
+
+// Turns the panel off (blank != 0) or back on, whatever brightness is asked
+// for meanwhile: display_set_brightness still records the level, and it
+// applies again once the panel is back on. Safe to call from any task.
+void display_set_blank(int blank);
 
 #ifdef __cplusplus
 }

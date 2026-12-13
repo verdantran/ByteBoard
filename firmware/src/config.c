@@ -31,6 +31,13 @@ static const char *TAG = "config";
 #define KEY_CERT "cert"
 #define KEY_SPLASH "splash"
 #define KEY_CONFIRMED "confirmed"  // set once the server accepts the pairing
+#define KEY_BTN_SHORT "btn_short"
+#define KEY_BTN_LONG "btn_long"
+#define KEY_BTN_SHORT_MIN "btn_short_min"
+#define KEY_BTN_LONG_MIN "btn_long_min"
+#define KEY_GUEST_SSID "guest_ssid"
+#define KEY_GUEST_PASSWORD "guest_password"
+#define KEY_GUEST_ID "guest_id"
 
 #define TOKEN_PREFIX "bbd_"
 
@@ -83,6 +90,34 @@ int config_load(struct device_config *cfg) {
   ret |= load_str(nvs, KEY_TOKEN, cfg->token, sizeof(cfg->token));
   ret |= load_str(nvs, KEY_CERT, cfg->cert, sizeof(cfg->cert));
   ret |= load_str(nvs, KEY_SPLASH, cfg->splash, sizeof(cfg->splash));
+  nvs_close(nvs);
+  return ret;
+}
+
+int config_load_guest(struct guest_wifi *g) {
+  memset(g, 0, sizeof(*g));
+  nvs_handle_t nvs;
+  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs);
+  if (err == ESP_ERR_NVS_NOT_FOUND) return 0;
+  if (err != ESP_OK) return 1;
+  int ret = load_str(nvs, KEY_GUEST_SSID, g->ssid, sizeof(g->ssid));
+  ret |= load_str(nvs, KEY_GUEST_PASSWORD, g->password, sizeof(g->password));
+  ret |= load_str(nvs, KEY_GUEST_ID, g->id, sizeof(g->id));
+  nvs_close(nvs);
+  return ret;
+}
+
+int config_load_buttons(struct button_config *b) {
+  memset(b, 0, sizeof(*b));
+  nvs_handle_t nvs;
+  esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &nvs);
+  if (err == ESP_ERR_NVS_NOT_FOUND) return 0;
+  if (err != ESP_OK) return 1;
+  int ret = load_str(nvs, KEY_BTN_SHORT, b->short_press, sizeof(b->short_press));
+  ret |= load_str(nvs, KEY_BTN_LONG, b->long_press, sizeof(b->long_press));
+  int32_t v;
+  if (nvs_get_i32(nvs, KEY_BTN_SHORT_MIN, &v) == ESP_OK) b->short_minutes = v;
+  if (nvs_get_i32(nvs, KEY_BTN_LONG_MIN, &v) == ESP_OK) b->long_minutes = v;
   nvs_close(nvs);
   return ret;
 }
@@ -221,6 +256,22 @@ static const char *validate(const char *key, const char *value) {
     return NULL;  // Checked when it's decoded.
   }
 
+  // The guest network is shown on the panel, so it must be text the panel's
+  // font can draw.
+  if (strcmp(key, KEY_GUEST_SSID) == 0 || strcmp(key, KEY_GUEST_PASSWORD) == 0) {
+    bool is_ssid = strcmp(key, KEY_GUEST_SSID) == 0;
+    if (len > (is_ssid ? CONFIG_SSID_MAX_LEN : CONFIG_PASSWORD_MAX_LEN - 1)) {
+      return is_ssid ? "guest_ssid must be at most 32 characters"
+                     : "guest_password must be at most 63 characters";
+    }
+    for (size_t i = 0; i < len; i++) {
+      if (value[i] < 32 || value[i] > 126) {
+        return "the guest network's name and password must be plain ASCII text";
+      }
+    }
+    return NULL;
+  }
+
   if (strcmp(key, KEY_SPLASH) == 0) {
     if (len == 0 || strcmp(value, "random") == 0 ||
         effects_splash_from_name(value) >= 0) {
@@ -229,7 +280,7 @@ static const char *validate(const char *key, const char *value) {
     return "splash must be plasma, greyscale, ripples, starfield, fire or random";
   }
 
-  return "unknown setting (use ssid, password, url, server, token, cert or splash)";
+  return "unknown setting (use ssid, password, url, server, token, cert, splash, guest_ssid or guest_password)";
 }
 
 static esp_err_t save(const char *key, const char *value) {
@@ -252,6 +303,27 @@ static esp_err_t save(const char *key, const char *value) {
 }
 
 int config_confirm_pairing(void) { return save(KEY_CONFIRMED, "1") != ESP_OK; }
+
+int config_save_guest(const struct guest_wifi *g) {
+  bool none = g->ssid[0] == '\0';
+  esp_err_t err = save(KEY_GUEST_SSID, g->ssid);
+  if (err == ESP_OK) err = save(KEY_GUEST_PASSWORD, none ? "" : g->password);
+  if (err == ESP_OK) err = save(KEY_GUEST_ID, none ? "" : g->id);
+  return err != ESP_OK;
+}
+
+int config_save_buttons(const struct button_config *b) {
+  esp_err_t err = save(KEY_BTN_SHORT, b->short_press);
+  if (err == ESP_OK) err = save(KEY_BTN_LONG, b->long_press);
+  if (err != ESP_OK) return 1;
+  nvs_handle_t nvs;
+  if (nvs_open(NVS_NAMESPACE, NVS_READWRITE, &nvs) != ESP_OK) return 1;
+  err = nvs_set_i32(nvs, KEY_BTN_SHORT_MIN, b->short_minutes);
+  if (err == ESP_OK) err = nvs_set_i32(nvs, KEY_BTN_LONG_MIN, b->long_minutes);
+  if (err == ESP_OK) err = nvs_commit(nvs);
+  nvs_close(nvs);
+  return err != ESP_OK;
+}
 
 // A change to what the device is paired with means the server hasn't
 // accepted it yet: the next start shows the pairing animation.
@@ -341,6 +413,16 @@ static void cmd_set(const char *key, const char *value) {
     pairing_changed();
   }
 
+  // A guest network set over USB: removing the name removes the password
+  // too. The id tells a paired server that one is set, and nothing more.
+  if (strcmp(key, KEY_GUEST_SSID) == 0 || strcmp(key, KEY_GUEST_PASSWORD) == 0) {
+    bool removed = strcmp(key, KEY_GUEST_SSID) == 0 && value[0] == '\0';
+    if (removed) save(KEY_GUEST_PASSWORD, "");
+    save(KEY_GUEST_ID, removed ? "" : "usb");
+    printf(REPLY_OK "%s %s\n", key, value[0] ? "saved" : "removed");
+    return;
+  }
+
   if (strcmp(key, KEY_SPLASH) == 0 && strcmp(value, "random") != 0) {
     int kind = effects_splash_from_name(value);
     gfx_set_splash(kind >= 0 ? kind : EFFECTS_SPLASH_PLASMA);
@@ -370,6 +452,15 @@ static void cmd_show(void) {
     printf(REPLY_OK "cert: sha256 %s\n", fp);
   }
   printf(REPLY_OK "splash: %s\n", cfg.splash[0] ? cfg.splash : "plasma (default)");
+  // The guest network's password is never echoed back either.
+  static struct guest_wifi guest;
+  config_load_guest(&guest);
+  printf(REPLY_OK "guest wifi: %s\n", guest.ssid[0] ? guest.ssid : "(not set)");
+  struct button_config buttons;
+  config_load_buttons(&buttons);
+  printf(REPLY_OK "button: short %s, long %s\n",
+         buttons.short_press[0] ? buttons.short_press : "none",
+         buttons.long_press[0] ? buttons.long_press : "none");
   printf(REPLY_OK "mode: %s\n", config_is_paired(&cfg) ? "paired" : "legacy");
   // Always last: tools/configure.py reads up to this line.
   printf(REPLY_OK "complete: %s\n", config_is_complete(&cfg) ? "yes" : "no");
@@ -415,7 +506,9 @@ static void cmd_help(void) {
   printf(REPLY_OK "  set token <token>     pair: device token from the dashboard\n");
   printf(REPLY_OK "  set cert <base64>     pair: server certificate (DER, base64)\n");
   printf(REPLY_OK "  set splash <style>    plasma, greyscale, ripples, starfield, fire, random\n");
-  printf(REPLY_OK "  set <key>             (no value) removes url/server/token/cert/splash\n");
+  printf(REPLY_OK "  set guest_ssid <name> guest WiFi to show from the button\n");
+  printf(REPLY_OK "  set guest_password <pass>  its password (blank = open)\n");
+  printf(REPLY_OK "  set <key>             (no value) removes url/server/token/cert/splash/guest_ssid\n");
   printf(REPLY_OK "  demo secure|insecure  replay the splash's padlock finale\n");
   printf(REPLY_OK "  demo pairing          replay the pairing animation\n");
   printf(REPLY_OK "  clear                 erase all settings\n");

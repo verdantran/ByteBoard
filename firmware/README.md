@@ -1,6 +1,6 @@
 <!-- Modified by ByteBoard contributors, 2026: rewritten for the MatrixPortal S3 fork; pairing with a ByteBoard server; splash styles; pairing animation; now the firmware folder of the ByteBoard repository; power through USB-C -->
 # Hardware Development Kit (ByteBoard fork)
-[![Firmware](https://img.shields.io/github/actions/workflow/status/verdantran/ByteBoard/firmware.yaml?branch=main&style=flat-square)](https://github.com/verdantran/ByteBoard/actions/workflows/firmware.yaml)
+[![Firmware](https://github.com/verdantran/ByteBoard/actions/workflows/firmware.yaml/badge.svg?branch=main)](https://github.com/verdantran/ByteBoard/actions/workflows/firmware.yaml)
 
 > **This folder is an unofficial fork of [tidbyt/hdk](https://github.com/tidbyt/hdk)**
 > for the Adafruit MatrixPortal S3. It is not affiliated with or endorsed by
@@ -97,6 +97,39 @@ asked; it isn't shown. Use `--unpair` to go back to the image URL.
   dashboard.
 - Images change with a short transition, by default picked at random:
   crossfade, push left, slide up or dissolve.
+
+## Buttons
+The MatrixPortal S3 has three buttons beside its USB port.
+
+- **RESET** restarts the board.
+- **UP** skips to the next image.
+- **DOWN** does whatever you assign to it, separately for a short press and
+  for a long press (held for 0.6 seconds). You choose in the ByteBoard
+  dashboard under Settings → Devices → Buttons; this needs a paired device.
+
+Four of the things DOWN can do are handled by the board and work with no
+network: turning the screen off and on, showing a guest WiFi code for 30
+seconds, a countdown timer, and a status page (address, WiFi signal, server
+connection, firmware version). The others (pause, back, show an app, switch
+playlist, brightness, night mode, name of the current app) are carried out by
+the server; if it can't be reached the panel says `NO SERVER`.
+
+While the screen is off, any button turns it back on, and so does restarting
+the board. A scheduled brightness change does not.
+
+The guest WiFi code is sent from the dashboard and stored only on the board,
+in the same flash storage as its own WiFi settings. You can also set it over
+USB in a serial monitor:
+```
+set guest_ssid Home-Guest
+set guest_password the-guest-password
+```
+`show` lists the network name but never the password. Anyone who can press the
+button can read the code off the panel, and the storage is not encrypted, so
+use a guest network rather than your main WiFi password.
+
+The text on these pages is drawn with a small built-in font. To change a
+letter, edit `tools/gen_font.py` and run it to rewrite `src/font.c`.
 
 ## Brightness
 If the image URL's response includes an `X-Brightness` header (a whole number

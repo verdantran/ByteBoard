@@ -1,11 +1,13 @@
 // Modified by ByteBoard contributors, 2026: no splash image argument (the splash is drawn in code); gfx_update returns int
 // Modified by ByteBoard contributors, 2026: playback options, readiness for the next image, show-now; splash styles and padlock
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash
+// Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 
 #pragma once
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 // gfx_set_options transition values besides an effects_transition.
 #define GFX_TRANSITION_RANDOM (-1)
@@ -57,5 +59,20 @@ void gfx_set_pairing(const unsigned char fp[32]);
 
 // Replays the pairing animation, then returns to the current image.
 void gfx_demo_pairing(const unsigned char fp[32]);
+
+// An overlay takes over the panel for a while: text the firmware draws
+// itself. draw is called from the graphics task about 20 times a second with
+// a black panel-sized RGB frame and the time since the overlay started.
+typedef void (*gfx_overlay_fn)(uint8_t *rgb, uint32_t ms);
+
+// Shows an overlay for duration_ms, replacing any overlay already up. The
+// image underneath carries on from where it was afterwards.
+void gfx_overlay_show(gfx_overlay_fn draw, uint32_t duration_ms);
+
+// Takes down the overlay, if draw is the one showing (NULL: whichever is).
+void gfx_overlay_clear(gfx_overlay_fn draw);
+
+// The overlay showing now, or NULL.
+gfx_overlay_fn gfx_overlay_current(void);
 
 void gfx_shutdown();

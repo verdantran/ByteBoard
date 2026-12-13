@@ -2,6 +2,7 @@
 // Modified by ByteBoard contributors, 2026: fix double free on oversized responses; reject non-200 responses
 // Modified by ByteBoard contributors, 2026: parse the X-Brightness header
 // Modified by ByteBoard contributors, 2026: pinned-certificate HTTPS, device token and identity headers, 204 replies; reusable connections
+// Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
 
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
@@ -9,6 +10,8 @@
 #include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_tls.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +24,50 @@ static const char* TAG = "remote";
 // Sent with every request to a paired server.
 static char s_firmware[48] = "";
 static char s_mac[18] = "";
+
+// Status headers (remote_set_status), copied under s_status_lock because the
+// button task writes them while the network tasks read them.
+static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
+static char s_screen[4] = "on";
+static char s_wifi_code[20] = "none";
+static volatile TickType_t s_last_ok = 0;
+static volatile bool s_ever_ok = false;
+
+void remote_set_status(const char* screen, const char* wifi_code) {
+  portENTER_CRITICAL(&s_status_lock);
+  snprintf(s_screen, sizeof(s_screen), "%s", screen);
+  snprintf(s_wifi_code, sizeof(s_wifi_code), "%s", wifi_code);
+  portEXIT_CRITICAL(&s_status_lock);
+}
+
+long remote_ms_since_ok(void) {
+  if (!s_ever_ok) return -1;
+  return (long)((xTaskGetTickCount() - s_last_ok) * portTICK_PERIOD_MS);
+}
+
+static void answered(void) {
+  s_last_ok = xTaskGetTickCount();
+  s_ever_ok = true;
+}
+
+// Sets what changes from one request to the next: the method and, for a
+// paired server, the status headers.
+static void prepare(esp_http_client_handle_t http,
+                    const struct remote_request* req) {
+  esp_http_client_set_method(http,
+                             req->post ? HTTP_METHOD_POST : HTTP_METHOD_GET);
+  if (req->post) {
+    esp_http_client_set_post_field(http, "", 0);
+  }
+  if (req->token == NULL) return;
+  char screen[sizeof(s_screen)], wifi_code[sizeof(s_wifi_code)];
+  portENTER_CRITICAL(&s_status_lock);
+  memcpy(screen, s_screen, sizeof(screen));
+  memcpy(wifi_code, s_wifi_code, sizeof(wifi_code));
+  portEXIT_CRITICAL(&s_status_lock);
+  esp_http_client_set_header(http, "X-Screen", screen);
+  esp_http_client_set_header(http, "X-Wifi-Code", wifi_code);
+}
 
 void remote_set_identity(const char* firmware, const char* mac) {
   snprintf(s_firmware, sizeof(s_firmware), "%s", firmware);
@@ -203,6 +250,8 @@ int remote_request(const struct remote_request* req,
     }
   }
 
+  prepare(http, req);
+
   // Do the request
   esp_err_t err = esp_http_client_perform(http);
   if (err != ESP_OK) {
@@ -212,6 +261,7 @@ int remote_request(const struct remote_request* req,
     return 1;
   }
 
+  answered();
   resp->brightness = state.brightness;
   resp->status = esp_http_client_get_status_code(http);
   esp_http_client_cleanup(http);
@@ -307,6 +357,7 @@ int remote_session_request(struct remote_session* s,
     esp_http_client_set_url(s->http, req->url);
   }
 
+  prepare(s->http, req);
   esp_err_t err = esp_http_client_perform(s->http);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "couldn't reach %s: %s", req->url, esp_err_to_name(err));
@@ -315,6 +366,7 @@ int remote_session_request(struct remote_session* s,
     return 1;
   }
 
+  answered();
   resp->brightness = s->state.brightness;
   resp->status = esp_http_client_get_status_code(s->http);
 

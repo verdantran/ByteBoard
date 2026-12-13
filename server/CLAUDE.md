@@ -52,6 +52,8 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `tls.go`: the server's self-signed certificate, created once in `DATA_DIR/tls/`. Devices pin it, so never
   regenerate or rotate it automatically.
 - `devices.go`: paired devices (token hashes in `devices.json`), the `/api/device/events` long-poll and `/api/device/next`.
+- `buttons.go`: what each device's Down button does, the press endpoint, pause, the brightness override, and the
+  guest WiFi code relay. The WiFi code must never be written to disk, logged, or returned to the dashboard.
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
   apps. All writes go through `os.Root` inside `DATA_DIR`.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
@@ -81,6 +83,14 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
     nothing has changed. A change in `advance` means fetch the next image now. Transition and splash names match the
     firmware's effects (`splashStyles` here, `effects_splash_from_name` there); adding one needs both sides.
   - `GET /api/device/next`: WebP (or `204`) plus `X-Brightness` and `X-App-Id`, like `/api/apps/execute`.
+  - The events reply also carries, for that device: `"buttons": {"short": {"action", "minutes"}, "long": {…}}`
+    (the firmware carries out `screen`, `wifi`, `status` and `timer` itself and reports every other action),
+    `"wake"` (a change means turn the panel back on) and `"wifiCode": "pending"` (collect it now).
+  - `POST /api/device/button?press=up|short|long[&did=screen|wake]`: empty body; replies JSON
+    `{"title", "text", "ms"}` (all optional, ASCII) for the panel to show. `429` if presses come under 250 ms apart.
+  - `GET /api/device/wifi-code`: one-time `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none.
+  - The device adds `X-Screen: on|off` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
+    "saved" depends on seeing that id come back.
   - `401` means the token was revoked; `403` means the request wasn't over TLS.
 
 ## Conventions

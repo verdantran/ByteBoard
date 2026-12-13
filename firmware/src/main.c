@@ -4,6 +4,7 @@
 // Modified by ByteBoard contributors, 2026: splash drawn in code instead of the bundled image
 // Modified by ByteBoard contributors, 2026: run as a paired device when paired; splash style and padlock finale
 // Modified by ByteBoard contributors, 2026: pairing animation on the first start after pairing
+// Modified by ByteBoard contributors, 2026: buttons; an unpaired device fetches the next image when UP is pressed
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -16,6 +17,7 @@
 #include <freertos/timers.h>
 #include <webp/demux.h>
 
+#include "actions.h"
 #include "config.h"
 #include "device.h"
 #include "display.h"
@@ -31,6 +33,13 @@ static const char* TAG = "main";
 
 // Static: the settings are used for the lifetime of the device.
 static struct device_config s_config;
+
+// The task polling the image URL (an unpaired device), so a press of UP can
+// wake it early.
+static TaskHandle_t s_poll_task;
+static void skip_now(void) {
+  if (s_poll_task != NULL) xTaskNotifyGive(s_poll_task);
+}
 
 void app_main(void) {
   ESP_LOGI(TAG, "ByteBoard firmware %s", BYTEBOARD_VERSION);
@@ -73,6 +82,9 @@ void app_main(void) {
   }
   esp_register_shutdown_handler(&display_shutdown);
 
+  // Buttons work from here on, network or not.
+  actions_start(&s_config);
+
   // Until settings are complete, the splash keeps playing while we wait for
   // them to be set over USB (tools/configure.py), which reboots.
   while (!config_is_complete(&s_config)) {
@@ -106,7 +118,10 @@ void app_main(void) {
     device_run(&s_config);  // never returns
   }
 
-  // Not paired: poll the image URL.
+  // Not paired: poll the image URL, and at once when UP is pressed.
+  s_poll_task = xTaskGetCurrentTaskHandle();
+  actions_on_skip(skip_now);
+  bool skipped = false;
 
   for (;;) {
     uint8_t* webp;
@@ -126,10 +141,10 @@ void app_main(void) {
                        ? EFFECTS_LOCK_SECURE
                        : EFFECTS_LOCK_INSECURE);
       ESP_LOGI(TAG, "Available heap : %d bytes | psram : %d bytes ", esp_get_free_heap_size(), heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-      gfx_update(webp, len);
+      gfx_update_ex(webp, len, skipped);
       free(webp);
     }
 
-    vTaskDelay(pdMS_TO_TICKS(10000));
+    skipped = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10000)) > 0;
   }
 }

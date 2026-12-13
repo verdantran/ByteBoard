@@ -29,6 +29,9 @@ import (
 //   GET /api/device/next        the next image, when the device is ready
 //                               for it.
 //
+// buttons.go adds the endpoints for the device's buttons and the guest WiFi
+// code.
+//
 // Device endpoints only accept TLS connections, so tokens never cross the
 // network in the clear, unless DEVICE_ALLOW_HTTP is set (e.g. behind a
 // reverse proxy that terminates TLS).
@@ -55,6 +58,7 @@ type Device struct {
 	Name      string    `json:"name"`
 	TokenHash string    `json:"tokenHash"` // hex SHA-256 of the token
 	CreatedAt time.Time `json:"createdAt"`
+	Buttons   Buttons   `json:"buttons"` // what its assignable button does (buttons.go)
 }
 
 // deviceStatus is what the server has seen of a device since it started.
@@ -65,6 +69,9 @@ type deviceStatus struct {
 	MAC      string
 	Version  int64 // event version the device last reported having
 	Waiting  int   // open events requests
+	// What the device last said about itself (buttons.go).
+	ScreenOff bool   // its panel was turned off from its button
+	WifiCode  string // the id of the guest WiFi code it holds, "none", or "" if it hasn't said
 }
 
 // DeviceState is what the control channel delivers.
@@ -75,6 +82,9 @@ type DeviceState struct {
 	// Advance changes when the device should fetch the next image straight
 	// away, without waiting for the current one to finish (skip, show now).
 	Advance int64 `json:"advance"`
+	// Rev changes when something for one device did (its buttons, a wake, a
+	// WiFi code), so the version moves and every device asks again.
+	Rev int64 `json:"-"`
 }
 
 type deviceView struct {
@@ -87,6 +97,9 @@ type deviceView struct {
 	Firmware  string     `json:"firmware,omitempty"`
 	MAC       string     `json:"mac,omitempty"`
 	InSync    bool       `json:"inSync"` // has the latest settings
+	Buttons   Buttons    `json:"buttons"`
+	ScreenOff bool       `json:"screenOff"` // turned off from its button
+	WifiCode  bool       `json:"wifiCode"`  // it holds a guest WiFi code
 }
 
 func hashToken(token string) string {
@@ -122,8 +135,8 @@ func (s *Store) SaveDevices(ds []Device) error {
 // computeStateLocked is the device state the schedule and settings call for
 // now, without a version. Caller holds s.mu.
 func (s *Server) computeStateLocked() DeviceState {
-	p := planAt(s.now(), s.routinesLocked(), s.settings)
-	return DeviceState{Brightness: p.Brightness, Display: s.settings.Display, Advance: s.advance}
+	p := s.planLocked()
+	return DeviceState{Brightness: p.Brightness, Display: s.settings.Display, Advance: s.advance, Rev: s.deviceRev}
 }
 
 // publish recomputes the device state and, if it changed, bumps its version
@@ -208,6 +221,12 @@ func (s *Server) noteDevice(id string, r *http.Request) {
 	if v := r.Header.Get("X-Device-MAC"); v != "" && len(v) <= 32 {
 		st.MAC = v
 	}
+	if v := r.Header.Get("X-Screen"); v != "" {
+		st.ScreenOff = v == "off"
+	}
+	if v := r.Header.Get("X-Wifi-Code"); v != "" && len(v) <= 32 {
+		st.WifiCode = v
+	}
 	s.deviceStatus[id] = st
 }
 
@@ -240,7 +259,7 @@ func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request, d De
 	for {
 		state := s.publish()
 		if state.Version != have {
-			writeJSON(w, state)
+			writeJSON(w, s.deviceEvent(d.ID, state))
 			return
 		}
 		s.mu.Lock()
@@ -250,7 +269,7 @@ func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request, d De
 		case <-changed:
 		case <-recheck.C:
 		case <-deadline.C:
-			writeJSON(w, state) // nothing new; the device asks again
+			writeJSON(w, s.deviceEvent(d.ID, state)) // nothing new; the device asks again
 			return
 		case <-r.Context().Done():
 			return
@@ -296,13 +315,17 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	out := make([]deviceView, 0, len(s.devices))
 	for _, d := range s.devices {
-		v := deviceView{ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt}
+		v := deviceView{ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt, Buttons: d.Buttons}
+		v.Buttons.Short.normalise()
+		v.Buttons.Long.normalise()
 		if st, ok := s.deviceStatus[d.ID]; ok {
 			seen := st.LastSeen
 			v.LastSeen = &seen
 			v.Online = st.Waiting > 0 || now.Sub(seen) < onlineWindow
 			v.Address, v.Firmware, v.MAC = st.Address, st.Firmware, st.MAC
 			v.InSync = st.Version == s.state.Version
+			v.ScreenOff = st.ScreenOff
+			v.WifiCode = st.WifiCode != "" && st.WifiCode != "none"
 		}
 		out = append(out, v)
 	}
@@ -376,6 +399,9 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	s.devices = next
 	delete(s.deviceStatus, id)
+	delete(s.pendingWifi, id)
+	delete(s.wake, id)
+	delete(s.lastPress, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

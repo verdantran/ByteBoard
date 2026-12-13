@@ -15,7 +15,7 @@ const brightnessHeader = "X-Brightness"
 
 func (s *Server) setBrightnessHeader(w http.ResponseWriter) {
 	s.mu.Lock()
-	p := planAt(s.now(), s.routinesLocked(), s.settings)
+	p := s.planLocked()
 	s.mu.Unlock()
 	w.Header().Set(brightnessHeader, strconv.Itoa(p.Brightness))
 }
@@ -33,13 +33,16 @@ type upcomingRoutine struct {
 }
 
 type scheduleView struct {
-	Brightness int              `json:"brightness"`
-	Source     string           `json:"source"` // "default", "quiet" or a routine's name
-	Quiet      bool             `json:"quiet"`
-	Active     []activeRoutine  `json:"active"`
-	Next       *upcomingRoutine `json:"next,omitempty"`
-	Now        time.Time        `json:"now"`
-	TimeZone   string           `json:"timeZone"`
+	Brightness int    `json:"brightness"`
+	Source     string `json:"source"` // "default", "quiet" or a routine's name
+	// Override is "button" or "night" while a button's choice has replaced
+	// that brightness, until the schedule next changes.
+	Override string           `json:"override,omitempty"`
+	Quiet    bool             `json:"quiet"`
+	Active   []activeRoutine  `json:"active"`
+	Next     *upcomingRoutine `json:"next,omitempty"`
+	Now      time.Time        `json:"now"`
+	TimeZone string           `json:"timeZone"`
 	// Display is the playback settings devices use, so the dashboard's
 	// simulated matrix can transition the same way.
 	Display Display `json:"display"`
@@ -50,8 +53,8 @@ type scheduleView struct {
 // scheduleLocked describes the schedule right now. Caller holds s.mu.
 func (s *Server) scheduleLocked() scheduleView {
 	now := s.now()
-	p := planAt(now, s.routinesLocked(), s.settings)
-	v := scheduleView{Brightness: p.Brightness, Source: p.Source, Quiet: p.Quiet, Active: []activeRoutine{}, Now: now, TimeZone: now.Location().String(), Display: s.settings.Display}
+	p := s.planLocked()
+	v := scheduleView{Brightness: p.Brightness, Source: p.Source, Override: p.Override, Quiet: p.Quiet, Active: []activeRoutine{}, Now: now, TimeZone: now.Location().String(), Display: s.settings.Display}
 	if p := s.activePlaylistLocked(); p != nil {
 		v.Playlist = p.Name
 	}
