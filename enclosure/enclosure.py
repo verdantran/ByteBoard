@@ -55,7 +55,7 @@ BTN_CLEAR = 0.3        # gap between each wall nub and its button at rest
 BUTTON_ICONS = {"reset": "reset", "up": "skip", "down": "target"}
 PCB_STANDOFF = 12.0    # clears the ~10 mm HUB75 socket on the underside of the board
 PCB_POST_D = 5.5       # post diameter; the underside socket starts ~1 mm beyond the right-hand posts
-PCB_EDGE_GAP = 1.5     # board edge to inside of left wall (room for the button plungers + nubs)
+PCB_EDGE_GAP = 1.0     # board edge to inside of left wall (room for the button plungers + nubs)
 
 # Button tabs in the left wall
 TAB_W = 6.0            # lever width (along y)
