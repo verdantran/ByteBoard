@@ -5,12 +5,13 @@
 #include "wifi_qr.h"
 
 // The guest WiFi page: a QR code to scan on the left; on the right a WiFi
-// symbol, the network's name, and a bar that runs down while the page is up.
+// symbol, a short name for the network, and a bar that runs down while the
+// page is up. The network's real name and password are only inside the code.
 
 struct wifi_page {
   uint8_t modules[WIFI_QR_MAX_SIZE * WIFI_QR_MAX_SIZE];  // from wifi_qr_encode
   int size;           // modules a side
-  char ssid[33];
+  char name[11];      // what to call the network: at most two rows of five
   uint32_t total_ms;  // how long the page stays up
 };
 

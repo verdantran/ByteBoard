@@ -43,6 +43,7 @@
   let saving = $state(false);
 
   let wifiOpen = $state(false);
+  let name = $state('');      // what the matrix calls the network beside the QR code
   let ssid = $state('');
   let password = $state('');
   let reveal = $state(false);
@@ -71,7 +72,7 @@
       long: { minutes: 5, app: '', playlist: '', ...$state.snapshot(d.buttons?.long ?? { action: 'none' }) },
     };
     hasCode = !!d.wifiCode;
-    error = wifiError = ssid = password = sending = '';
+    error = wifiError = name = ssid = password = sending = '';
     reveal = false;
     wifiOpen = b.short.action === 'wifi' || b.long.action === 'wifi';
     dlg.showModal();
@@ -113,9 +114,9 @@
     sending = remove ? 'remove' : 'send';
     try {
       await api(`/api/devices/${encodeURIComponent(device.id)}/wifi-code`,
-        remove ? { method: 'DELETE' } : { method: 'PUT', json: { ssid: ssid.trim(), password } });
+        remove ? { method: 'DELETE' } : { method: 'PUT', json: { name: name.trim(), ssid: ssid.trim(), password } });
       hasCode = !remove;
-      ssid = password = '';
+      name = ssid = password = '';
       toast(remove ? `Removed the WiFi code from ${device.name}` : `${device.name} saved the WiFi code`);
       onsaved?.();
     } catch (err) {
@@ -186,6 +187,12 @@
         <span class="hint">The code is sent straight to the matrix and kept only there. It isn’t saved on the server and can’t be read back here, only replaced or removed.{#if hasCode && !usesWifi} Neither press shows it, so saving will remove it from the matrix.{:else if !usesWifi} Choose “Show the guest WiFi code” for a press and save before sending one.{/if}</span>
         <div class="stack dims" style="gap: 1.15rem" inert={!!wifiBlocked || !!sending}>
           <div class="field">
+            <label for="db-name">Name on the matrix <span class="field-id">{name.length}/10</span></label>
+            <input class="input" id="db-name" maxlength="10" autocomplete="off" spellcheck="false" placeholder="Guest WiFi"
+              bind:value={name} oninput={() => { wifiError = ''; }}>
+            <span class="hint">Shown beside the QR code. The real network name and password stay inside the code.</span>
+          </div>
+          <div class="field">
             <label for="db-ssid">Network name</label>
             <input class="input" id="db-ssid" maxlength="32" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder={hasCode ? 'Enter a new one to replace it' : 'e.g. Home-Guest'}
               bind:value={ssid} oninput={() => { wifiError = ''; }}>
@@ -197,7 +204,7 @@
           </div>
         </div>
         {#if ssid.trim() && !wifiBlocked}
-          <span class="hint">{fitsQR ? 'Shown as a QR code that guests scan to join.' : 'Too long for a QR code on the matrix, so the name and password will be spelt out instead. Together they need to be 35 characters or fewer.'}</span>
+          <span class="hint">{fitsQR ? 'Guests scan a QR code to join. Only the name above is shown.' : 'Too long for a QR code on the matrix, so the network name and password will be spelt out on the display instead. Together they need to be 35 characters or fewer.'}</span>
         {/if}
         <span role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem">{wifiError || wifiBlocked}</span>
         <div style="display: flex; gap: .5rem; flex-wrap: wrap; justify-content: space-between">

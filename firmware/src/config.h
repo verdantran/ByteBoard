@@ -20,6 +20,7 @@
 #define CONFIG_SPLASH_MAX_LEN 15
 #define CONFIG_ACTION_MAX_LEN 15    // a button action's name
 #define CONFIG_GUEST_ID_MAX_LEN 16
+#define CONFIG_GUEST_NAME_MAX_LEN 10  // two rows of five beside the QR code
 
 struct device_config {
   char ssid[CONFIG_SSID_MAX_LEN + 1];
@@ -78,6 +79,9 @@ struct guest_wifi {
   char ssid[CONFIG_SSID_MAX_LEN + 1];          // "" = none stored
   char password[CONFIG_PASSWORD_MAX_LEN + 1];  // "" = open network
   char id[CONFIG_GUEST_ID_MAX_LEN + 1];        // given with it; reported to the server
+  // What the panel calls the network beside its QR code, so the real name
+  // can stay inside the code. "" = "Guest WiFi".
+  char name[CONFIG_GUEST_NAME_MAX_LEN + 1];
 };
 
 // Loads the guest network (all empty if none). Returns 0 on success.
