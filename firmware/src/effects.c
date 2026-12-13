@@ -683,3 +683,33 @@ void effects_transition(enum effects_transition kind, const uint8_t *from,
     }
   }
 }
+
+void effects_spin(const uint8_t *from, float t, uint8_t *out) {
+  if (t < 0) t = 0;
+  if (t > 1) t = 1;
+  float e = t * t * (3 - 2 * t);  // smoothstep: ease in and out
+  float angle = e * (float)M_PI;
+  // Smallest half way round, when the picture stands on end.
+  float scale = 1.0f - 0.42f * sinf(angle);
+  float c = cosf(angle) / scale, s = sinf(angle) / scale;
+  const float cx = (DISPLAY_WIDTH - 1) / 2.0f, cy = (DISPLAY_HEIGHT - 1) / 2.0f;
+  // It dims a touch at the middle of the turn, like a card catching less light.
+  int light = 256 - (int)(96 * sinf(angle));
+  for (int y = 0; y < DISPLAY_HEIGHT; y++) {
+    for (int x = 0; x < DISPLAY_WIDTH; x++) {
+      float dx = x - cx, dy = y - cy;
+      // Where this dot comes from in the picture: the turn, undone.
+      int sx = (int)lroundf(dx * c + dy * s + cx);
+      int sy = (int)lroundf(-dx * s + dy * c + cy);
+      uint8_t *o = &out[(y * DISPLAY_WIDTH + x) * 3];
+      if (sx < 0 || sy < 0 || sx >= DISPLAY_WIDTH || sy >= DISPLAY_HEIGHT) {
+        o[0] = o[1] = o[2] = 0;
+        continue;
+      }
+      const uint8_t *p = &from[(sy * DISPLAY_WIDTH + sx) * 3];
+      o[0] = (uint8_t)(p[0] * light >> 8);
+      o[1] = (uint8_t)(p[1] * light >> 8);
+      o[2] = (uint8_t)(p[2] * light >> 8);
+    }
+  }
+}

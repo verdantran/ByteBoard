@@ -146,9 +146,11 @@ func (s *Server) planLocked() Plan {
 
 type deviceEvent struct {
 	DeviceState
-	Buttons  Buttons `json:"buttons"`
-	Wake     int64   `json:"wake"`               // changes when the dashboard turns the panel back on
-	WifiCode string  `json:"wifiCode,omitempty"` // "pending": collect it from /api/device/wifi-code
+	Buttons Buttons `json:"buttons"`
+	// Orientation is which way up to draw: "auto", "normal" or "flipped".
+	Orientation string `json:"orientation"`
+	Wake        int64  `json:"wake"`               // changes when the dashboard turns the panel back on
+	WifiCode    string `json:"wifiCode,omitempty"` // "pending": collect it from /api/device/wifi-code
 }
 
 func (s *Server) deviceEvent(id string, state DeviceState) deviceEvent {
@@ -157,6 +159,7 @@ func (s *Server) deviceEvent(id string, state DeviceState) deviceEvent {
 	ev := deviceEvent{DeviceState: state, Wake: s.wake[id]}
 	if i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id }); i >= 0 {
 		ev.Buttons = s.devices[i].Buttons
+		ev.Orientation = orientationOf(s.devices[i])
 	}
 	ev.Buttons.Short.normalise()
 	ev.Buttons.Long.normalise()
@@ -413,6 +416,53 @@ func (s *Server) handlePutButtons(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 	s.bumpDevices()
 	writeJSON(w, b)
+}
+
+// orientations are the ways up a device can be told to draw.
+var orientations = []string{"auto", "normal", "flipped"}
+
+func orientationOf(d Device) string {
+	if d.Orientation == "" {
+		return "normal"
+	}
+	return d.Orientation
+}
+
+// handlePutOrientation sets which way up a device draws: following its
+// accelerometer, or locked one way.
+func (s *Server) handlePutOrientation(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		http.Error(w, "Device settings require a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		return
+	}
+	var body struct {
+		Orientation string `json:"orientation"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || !slices.Contains(orientations, body.Orientation) {
+		http.Error(w, `Expected {"orientation": "auto", "normal" or "flipped"}.`, http.StatusBadRequest)
+		return
+	}
+	id := r.PathValue("id")
+	s.mu.Lock()
+	i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id })
+	if i < 0 {
+		s.mu.Unlock()
+		http.Error(w, "Device not found.", http.StatusNotFound)
+		return
+	}
+	next := slices.Clone(s.devices)
+	next[i].Orientation = body.Orientation
+	if err := s.store.SaveDevices(next); err != nil {
+		s.mu.Unlock()
+		slog.Error("saving devices", "err", err)
+		http.Error(w, "Couldn't save the orientation.", http.StatusInternalServerError)
+		return
+	}
+	s.devices = next
+	s.mu.Unlock()
+	s.bumpDevices()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handleWake turns a device's panel back on after it was turned off from

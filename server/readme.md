@@ -40,9 +40,13 @@ A paired matrix holds open a request to `/api/device/events`. Whenever you chang
 
 Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
+### Orientation
+
+Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. When the picture is upside down the two buttons swap, so the top one still skips. Lying flat, the matrix keeps the way it last was.
+
 ### Buttons
 
-The matrix has two buttons next to its USB port. **Up** always skips to the next app. **Down** is assignable: under Settings → Devices → Buttons you choose what a short press and a long press do on each paired matrix.
+The matrix has two buttons next to its USB port. **Up** always skips to the next app. **Down** is assignable: under Settings → Devices → Options you choose what a short press and a long press do on each paired matrix.
 
 | Action | What it does |
 | --- | --- |
@@ -106,6 +110,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
 | PUT | `/api/devices/{id}/buttons` | ✓ | `{"short": {"action", "app", "playlist", "minutes"}, "long": {…}}` sets what the Down button does. Actions: `none`, `screen`, `wifi`, `timer`, `status`, `pause`, `back`, `favourite` (needs `app`), `playlist` (needs `playlist`), `nextPlaylist`, `name`, `brightness`, `night` |
 | PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"name", "ssid", "password"}` (printable ASCII; `name` is the up-to-10-character label shown beside the QR code, default "Guest WiFi") sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
+| PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |
 | POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
 | PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds or resumes the rotation |
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |

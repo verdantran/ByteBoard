@@ -5,6 +5,8 @@
 #include <freertos/task.h>
 #include <stdbool.h>
 
+#include "display.h"
+
 static const char *TAG = "buttons";
 
 // Adafruit MatrixPortal S3: both buttons connect their pin to ground.
@@ -55,6 +57,11 @@ static void buttons_task(void *arg) {
   struct button up = {.pin = PIN_UP}, down = {.pin = PIN_DOWN};
   TickType_t tick = xTaskGetTickCount();
   for (;;) {
+    // Upside down, the buttons swap roles: the one on top still skips.
+    bool flipped = display_get_flip() != 0;
+    up.pin = flipped ? PIN_DOWN : PIN_UP;
+    down.pin = flipped ? PIN_UP : PIN_DOWN;
+
     if (poll(&up) && up.down) send(BUTTON_UP);
 
     bool changed = poll(&down);

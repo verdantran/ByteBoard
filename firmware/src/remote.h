@@ -1,6 +1,7 @@
 // Modified by ByteBoard contributors, 2026: report the server's X-Brightness header
 // Modified by ByteBoard contributors, 2026: general requests with pinned certificates and device tokens; reusable connections
 // Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
+// Modified by ByteBoard contributors, 2026: report which way up the picture is
 
 #pragma once
 
@@ -49,6 +50,9 @@ void remote_set_identity(const char* firmware, const char* mac);
 // whether its screen is off ("off" or "on"), and which guest WiFi code it
 // holds (the id it was given with it, or "none"). Safe to call from any task.
 void remote_set_status(const char* screen, const char* wifi_code);
+
+// Also sent on every request: whether the picture is drawn upside down.
+void remote_set_flipped(bool flipped);
 
 // Milliseconds since any server last answered a request, or -1 if none has.
 long remote_ms_since_ok(void);

@@ -521,6 +521,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("DELETE /api/devices/{id}", auth.Require(s.handleRemoveDevice))
 	mux.HandleFunc("GET /api/device/tls", auth.Require(s.handleDeviceTLS))
 	mux.HandleFunc("PUT /api/devices/{id}/buttons", auth.Require(s.handlePutButtons))
+	mux.HandleFunc("PUT /api/devices/{id}/orientation", auth.Require(s.handlePutOrientation))
 	mux.HandleFunc("POST /api/devices/{id}/wake", auth.Require(s.handleWake))
 	mux.HandleFunc("PUT /api/devices/{id}/wifi-code", auth.Require(s.handlePutWifiCode))
 	mux.HandleFunc("DELETE /api/devices/{id}/wifi-code", auth.Require(s.handleDeleteWifiCode))

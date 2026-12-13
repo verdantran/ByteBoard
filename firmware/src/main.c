@@ -5,6 +5,7 @@
 // Modified by ByteBoard contributors, 2026: run as a paired device when paired; splash style and padlock finale
 // Modified by ByteBoard contributors, 2026: pairing animation on the first start after pairing
 // Modified by ByteBoard contributors, 2026: buttons; an unpaired device fetches the next image when UP is pressed
+// Modified by ByteBoard contributors, 2026: picture orientation from the accelerometer
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -18,6 +19,7 @@
 #include <webp/demux.h>
 
 #include "actions.h"
+#include "orientation.h"
 #include "config.h"
 #include "device.h"
 #include "display.h"
@@ -74,6 +76,9 @@ void app_main(void) {
       gfx_set_pairing(fp);
     }
   }
+
+  // Which way up to draw, decided before the first frame.
+  orientation_start();
 
   // Setup the display.
   if (gfx_initialize()) {

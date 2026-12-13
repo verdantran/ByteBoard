@@ -59,6 +59,9 @@ type Device struct {
 	TokenHash string    `json:"tokenHash"` // hex SHA-256 of the token
 	CreatedAt time.Time `json:"createdAt"`
 	Buttons   Buttons   `json:"buttons"` // what its assignable button does (buttons.go)
+	// Orientation is which way up it draws: "auto" (it follows its
+	// accelerometer), "normal" or "flipped". Empty means "normal".
+	Orientation string `json:"orientation,omitempty"`
 }
 
 // deviceStatus is what the server has seen of a device since it started.
@@ -72,6 +75,7 @@ type deviceStatus struct {
 	// What the device last said about itself (buttons.go).
 	ScreenOff bool   // its panel was turned off from its button
 	WifiCode  string // the id of the guest WiFi code it holds, "none", or "" if it hasn't said
+	Flipped   bool   // it is drawing upside down
 }
 
 // DeviceState is what the control channel delivers.
@@ -100,6 +104,9 @@ type deviceView struct {
 	Buttons   Buttons    `json:"buttons"`
 	ScreenOff bool       `json:"screenOff"` // turned off from its button
 	WifiCode  bool       `json:"wifiCode"`  // it holds a guest WiFi code
+	// Orientation is the setting; Flipped is which way up it is drawing now.
+	Orientation string `json:"orientation"`
+	Flipped     bool   `json:"flipped"`
 }
 
 func hashToken(token string) string {
@@ -227,6 +234,9 @@ func (s *Server) noteDevice(id string, r *http.Request) {
 	if v := r.Header.Get("X-Wifi-Code"); v != "" && len(v) <= 32 {
 		st.WifiCode = v
 	}
+	if v := r.Header.Get("X-Flipped"); v != "" {
+		st.Flipped = v == "1"
+	}
 	s.deviceStatus[id] = st
 }
 
@@ -315,7 +325,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 	now := s.now()
 	out := make([]deviceView, 0, len(s.devices))
 	for _, d := range s.devices {
-		v := deviceView{ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt, Buttons: d.Buttons}
+		v := deviceView{ID: d.ID, Name: d.Name, CreatedAt: d.CreatedAt, Buttons: d.Buttons, Orientation: orientationOf(d)}
 		v.Buttons.Short.normalise()
 		v.Buttons.Long.normalise()
 		if st, ok := s.deviceStatus[d.ID]; ok {
@@ -325,6 +335,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			v.Address, v.Firmware, v.MAC = st.Address, st.Firmware, st.MAC
 			v.InSync = st.Version == s.state.Version
 			v.ScreenOff = st.ScreenOff
+			v.Flipped = st.Flipped
 			v.WifiCode = st.WifiCode != "" && st.WifiCode != "none"
 		}
 		out = append(out, v)

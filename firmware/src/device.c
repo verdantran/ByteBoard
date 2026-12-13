@@ -11,7 +11,8 @@
 //
 // The state from the events channel also carries what this device's
 // assignable button does, a request to turn the panel back on, and word that
-// a guest WiFi code is waiting to be collected (/api/device/wifi-code).
+// a guest WiFi code is waiting to be collected (/api/device/wifi-code), and
+// which way up to draw the picture (orientation.h).
 
 #include "device.h"
 
@@ -28,6 +29,7 @@
 
 #include "actions.h"
 #include "display.h"
+#include "orientation.h"
 #include "effects.h"
 #include "gfx.h"
 #include "remote.h"
@@ -266,6 +268,9 @@ static int apply_state(struct remote_session *session, const char *body,
     json_action(buttons, "long", b.long_press, sizeof(b.long_press), &b.long_minutes);
     actions_set_buttons(&b);
   }
+
+  const cJSON *orient = cJSON_GetObjectItemCaseSensitive(root, "orientation");
+  if (cJSON_IsString(orient)) orientation_set_mode(orient->valuestring);
 
   // A change in "wake" means the dashboard turned the panel back on.
   const cJSON *w = cJSON_GetObjectItemCaseSensitive(root, "wake");

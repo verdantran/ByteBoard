@@ -17,6 +17,7 @@
 
 #include "effects.h"
 #include "gfx.h"
+#include "orientation.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -521,6 +522,7 @@ static void cmd_clear(void) {
 static void cmd_help(void) {
   printf(REPLY_OK "commands:\n");
   printf(REPLY_OK "  show                  show current settings\n");
+  printf(REPLY_OK "  accel                 which way up the picture is, and a tilt reading\n");
   printf(REPLY_OK "  set ssid <name>       set WiFi network name\n");
   printf(REPLY_OK "  set password <pass>   set WiFi password (blank = open)\n");
   printf(REPLY_OK "  set url <url>         set image URL (http/https), unpaired\n");
@@ -557,6 +559,8 @@ static void handle_line(char *line) {
     cmd_help();
   } else if (strcmp(line, "show") == 0) {
     cmd_show();
+  } else if (strcmp(line, "accel") == 0) {
+    orientation_print();
   } else if (strcmp(line, "clear") == 0) {
     cmd_clear();
   } else if (strcmp(line, "demo secure") == 0 ||
