@@ -23,10 +23,10 @@ Each folder has its own readme with setup instructions. The usual order is:
 
 | Item | Qty | Notes |
 |---|---|---|
-| 64×32 RGB LED panel, 3 mm pitch (P3), HUB75 | 1 | 191.8 × 95.8 mm, about 15 mm deep, with four M3 threaded mounting posts on the back. The case is drawn from Adafruit's drawing for [product 2279](https://www.adafruit.com/product/2279); a generic panel should match it, but check the post positions (87 mm left and right of centre, 30 mm above and below). By design. |
+| 64×32 RGB LED panel, 3 mm pitch (P3), HUB75 | 1 | 191.8 × 95.8 mm, about 15 mm deep, with four M3 threaded mounting posts on the back. The case is drawn from Adafruit's drawing for [product 2279](https://www.adafruit.com/product/2279); a generic panel should match it, but check the post positions (87 mm left and right of centre, 30 mm above and below). |
 | [Adafruit MatrixPortal S3](https://www.adafruit.com/product/5778) | 1 | Plugs straight onto the panel's ribbon cable; no adapter needed. |
 | 16-way HUB75 ribbon cable and the panel's power lead | 1 each | Usually included with the panel. The power lead goes to the board's two screw terminals. |
-| USB-C cable | 1 | The plug's moulded body must be no bigger than about 12.5 × 7 mm to fit the cutout. By design. |
+| USB-C cable | 1 | The plug's moulded body must be no bigger than about 12.5 × 7 mm to fit the cutout. |
 | USB-C power supply, 5 V | 1 | A wall charger, not a computer's USB port. Everything is powered through the board's USB-C port. |
 
 **Power.** The board passes USB-C power on to the panel through its screw terminals, and the case has a single
@@ -38,9 +38,9 @@ or the board may not be recognised while the panel is lit, which matters when fl
 
 | Item | Qty | Notes |
 |---|---|---|
-| M3 × 20 mm screws, button head, hex socket | 4 | Hold the panel, through the back of the case. Head under 6.5 mm across. By design. |
-| M2.5 × 8 mm machine screws, button head, hex socket | 4 | Hold the board; they cut their own thread in the printed posts. By design. |
-| Wall screws and plugs | 2 | For the two keyhole slots, 80 mm apart. Head up to 7.5 mm across, shank up to 4 mm. By design. |
+| M3 × 20 mm screws, button head, hex socket | 4 | Hold the panel: pushed in from the back of the case into the panel's threaded posts. Head under 6.5 mm across. |
+| M2.5 × 8 mm machine screws, button head, hex socket | 4 | Hold the board: through its mounting holes into the 12 mm printed posts. They cut their own thread in the 2.2 mm pilot holes, so drive them in gently the first time. |
+| Wall screws and plugs | 2 | For the two keyhole slots, 80 mm apart. Head up to 7.5 mm across, shank up to 4 mm. |
 
 No heat-set inserts, nuts or washers are needed.
 
