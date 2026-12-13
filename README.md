@@ -14,19 +14,20 @@ Each folder has its own readme with setup instructions. The usual order is:
 1. Run the server ([`server/readme.md`](server/readme.md)).
 2. Flash the firmware and point it at the server, or pair it from the dashboard's Settings page
    ([`firmware/README.md`](firmware/README.md)).
-3. Print the enclosure: `pip install numpy manifold3d`, then `python enclosure/enclosure.py`.
+3. Print the enclosure: [`enclosure/byteboard_enclosure.stl`](enclosure/byteboard_enclosure.stl) is ready to slice.
+   To change the case, `pip install numpy manifold3d`, edit `enclosure/enclosure.py` and run it.
 
 ## What you need
 
-The enclosure has only been printed as small test pieces so far. Items marked "by design" are what the case is
-drawn for and haven't been checked on a finished build yet.
+The enclosure has been printed in full and assembled with the panel and the board, and it works. Items marked
+"by design" are what the case is drawn for; they haven't each been confirmed on that build.
 
 ### Electronics
 
 | Item | Qty | Notes |
 |---|---|---|
 | 64×32 RGB LED panel, 3 mm pitch (P3), HUB75 | 1 | 191.8 × 95.8 mm, about 15 mm deep, with four M3 threaded mounting posts on the back. The case is drawn from Adafruit's drawing for [product 2279](https://www.adafruit.com/product/2279); a generic panel should match it, but check the post positions (87 mm left and right of centre, 30 mm above and below). By design. |
-| [Adafruit MatrixPortal S3](https://www.adafruit.com/product/5778) | 1 | Plugs straight onto the panel's ribbon cable; no adapter needed. Mounting checked on a test print. |
+| [Adafruit MatrixPortal S3](https://www.adafruit.com/product/5778) | 1 | Plugs straight onto the panel's ribbon cable; no adapter needed. |
 | 16-way HUB75 ribbon cable and the panel's power lead | 1 each | Usually included with the panel. The power lead goes to the board's two screw terminals. |
 | USB-C cable | 1 | The plug's moulded body must be no bigger than about 12.5 × 7 mm to fit the cutout. By design. |
 | USB-C power supply, 5 V | 1 | A wall charger, not a computer's USB port. Everything is powered through the board's USB-C port. |
