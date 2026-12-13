@@ -52,7 +52,7 @@ USB_V = 36.195         # USB-C centre along the short edge
 BUTTONS = [("reset", 6.35, 0.013), ("up", 16.129, -0.495), ("down", 25.908, -0.622)]
 BTN_CLEAR = 0.3        # gap between each wall nub and its button at rest
 # Engraved icon per button: skip / play / chevrons, star / grid / target, reset
-BUTTON_ICONS = {"reset": "reset", "up": "skip", "down": "star"}
+BUTTON_ICONS = {"reset": "reset", "up": "skip", "down": "target"}
 PCB_STANDOFF = 12.0    # clears the ~10 mm HUB75 socket on the underside of the board
 PCB_POST_D = 5.5       # post diameter; the underside socket starts ~1 mm beyond the right-hand posts
 PCB_EDGE_GAP = 1.5     # board edge to inside of left wall (room for the button plungers + nubs)
@@ -132,16 +132,17 @@ def icon(name):
         return t.translate((-1.75, 1.75)) + t.translate((1.75, 1.75)) + t.translate((-1.75, -1.75)) + t.translate((1.75, -1.75))
     if name == "target":    # user key: dot in a ring
         return CrossSection.circle(3.2, SEG) - CrossSection.circle(2.2, SEG) + CrossSection.circle(1.1, SEG)
-    # reset: open ring with an arrowhead
-    k = 1.45
-    a = np.radians(np.linspace(60, 330, 32))
-    ring = [(k * 2.1 * np.cos(t), k * 2.1 * np.sin(t)) for t in a]
-    ring += [(k * 1.3 * np.cos(t), k * 1.3 * np.sin(t)) for t in a[::-1]]
-    t = np.radians(60)
-    tip = [(k * (1.7 * np.cos(t) + 1.1), k * (1.7 * np.sin(t) - 0.3)),
-           (k * (2.6 * np.cos(t) - 0.3), k * (2.6 * np.sin(t) + 0.6)),
-           (k * (0.8 * np.cos(t) - 0.3), k * (0.8 * np.sin(t) + 0.6))]
-    return _poly(ring) + _poly(tip)
+    # reset: open ring, clockwise, ending in an arrowhead that sits square on the stroke
+    r, w = 2.5, 1.15                       # ring mid radius and stroke width
+    head = np.radians(40)                  # ring runs from here anticlockwise round to 310 deg
+    a = np.linspace(head, np.radians(310), 40)
+    ring = [((r + w / 2) * np.cos(t), (r + w / 2) * np.sin(t)) for t in a]
+    ring += [((r - w / 2) * np.cos(t), (r - w / 2) * np.sin(t)) for t in a[::-1]]
+    rad = np.array([np.cos(head), np.sin(head)])       # radial direction at the arrow end
+    tan = np.array([np.sin(head), -np.cos(head)])      # clockwise direction of travel
+    base = r * rad - 0.05 * tan                        # tuck the base just under the stroke end
+    tip = [tuple(base + 1.45 * rad), tuple(base - 1.45 * rad), tuple(base + 2.1 * tan)]
+    return _poly(ring) + _soft(_poly(tip), 0.2)
 
 
 def engrave(cs, zc, yc, x0, x1):
