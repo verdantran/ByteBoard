@@ -2,6 +2,7 @@
 // Modified by ByteBoard contributors, 2026: playback options, readiness for the next image, show-now; splash styles and padlock
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
+// Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 
 #pragma once
 
@@ -68,6 +69,14 @@ typedef void (*gfx_overlay_fn)(uint8_t *rgb, uint32_t ms);
 // Shows an overlay for duration_ms, replacing any overlay already up. The
 // image underneath carries on from where it was afterwards.
 void gfx_overlay_show(gfx_overlay_fn draw, uint32_t duration_ms);
+
+// Like gfx_overlay_show, but the overlay arrives through the transition set
+// for images, and its time starts once it is fully up.
+void gfx_overlay_show_fx(gfx_overlay_fn draw, uint32_t duration_ms);
+
+// Draws the picture upside down (or the usual way up again) from now on,
+// turning it over with a short animation. Safe to call from any task.
+void gfx_flip(bool flipped);
 
 // Takes down the overlay, if draw is the one showing (NULL: whichever is).
 void gfx_overlay_clear(gfx_overlay_fn draw);

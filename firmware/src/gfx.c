@@ -5,6 +5,7 @@
 // Modified by ByteBoard contributors, 2026: splash styles and a padlock finale; log late frames
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash on the first start after pairing
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
+// Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
@@ -89,6 +90,12 @@ static portMUX_TYPE s_play_lock = portMUX_INITIALIZER_UNLOCKED;
 static gfx_overlay_fn volatile s_overlay = NULL;
 static TickType_t s_overlay_start = 0;
 static uint32_t s_overlay_ms = 0;
+static volatile bool s_overlay_fx = false;  // it arrives through the transition
+
+// A request to turn the picture over (gfx_flip).
+static volatile bool s_flip_pending = false;
+static volatile bool s_flip_target = false;
+#define GFX_FLIP_MS 700
 static int s_play_counter = 0;
 static int s_play_loops = 0;
 static TickType_t s_play_started = 0;
@@ -228,12 +235,53 @@ static void play_demo(void) {
   }
 }
 
-void gfx_overlay_show(gfx_overlay_fn draw, uint32_t duration_ms) {
+static void overlay_set(gfx_overlay_fn draw, uint32_t duration_ms, bool fx) {
   portENTER_CRITICAL(&s_play_lock);
   s_overlay_start = xTaskGetTickCount();
   s_overlay_ms = duration_ms;
+  s_overlay_fx = fx;
   s_overlay = draw;
   portEXIT_CRITICAL(&s_play_lock);
+}
+
+void gfx_overlay_show(gfx_overlay_fn draw, uint32_t duration_ms) {
+  overlay_set(draw, duration_ms, false);
+}
+
+void gfx_overlay_show_fx(gfx_overlay_fn draw, uint32_t duration_ms) {
+  overlay_set(draw, duration_ms, true);
+}
+
+void gfx_flip(bool flipped) {
+  s_flip_target = flipped;
+  s_flip_pending = true;
+}
+
+static void show(const uint8_t *rgb);
+static void transition_to(const uint8_t *to);
+
+// Carries out a request to turn the picture over: what's on the panel turns
+// half way round, and from then on everything is drawn that way up. Called
+// by the graphics task between frames.
+static void flip_if_asked(void) {
+  if (!s_flip_pending) return;
+  s_flip_pending = false;
+  bool target = s_flip_target;
+  if ((display_get_flip() != 0) == target) return;
+  ESP_LOGI(TAG, "Turning the picture %s", target ? "upside down" : "the usual way up");
+  const TickType_t span = pdMS_TO_TICKS(GFX_FLIP_MS);
+  TickType_t start = xTaskGetTickCount();
+  TickType_t tick = start;
+  for (;;) {
+    TickType_t elapsed = xTaskGetTickCount() - start;
+    if (elapsed >= span) break;
+    effects_spin(s_shown, (float)elapsed / span, s_mix);
+    display_draw(s_mix, W, H, 3, 0, 1, 2);
+    xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_TRANSITION_FRAME_MS));
+  }
+  // Drawn the new way up, the same picture is exactly where the turn ended.
+  display_set_flip(target);
+  show(s_shown);
 }
 
 void gfx_overlay_clear(gfx_overlay_fn draw) {
@@ -246,8 +294,23 @@ gfx_overlay_fn gfx_overlay_current(void) { return s_overlay; }
 
 // Draws the overlay until it ends or is taken down.
 static void play_overlay(void) {
+  // One that asked for it arrives through the transition; its time starts
+  // once it is up.
+  gfx_overlay_fn intro = s_overlay;
+  if (intro != NULL && s_overlay_fx) {
+    memset(s_frame, 0, EFFECTS_FRAME_BYTES);
+    intro(s_frame, 0);
+    transition_to(s_frame);
+    portENTER_CRITICAL(&s_play_lock);
+    if (s_overlay == intro) s_overlay_start = xTaskGetTickCount();
+    portEXIT_CRITICAL(&s_play_lock);
+  }
   TickType_t tick = xTaskGetTickCount();
   for (;;) {
+    if (s_flip_pending) {
+      flip_if_asked();
+      tick = xTaskGetTickCount();
+    }
     portENTER_CRITICAL(&s_play_lock);
     gfx_overlay_fn draw = s_overlay;
     uint32_t ms = (xTaskGetTickCount() - s_overlay_start) * portTICK_PERIOD_MS;
@@ -437,6 +500,12 @@ static int play_webp(const uint8_t *buf, size_t len,
   TickType_t worst = 0;
 
   for (int j = 0; j < animation.frame_count; j++) {
+    // Turned over mid-animation: it carries on from this frame afterwards.
+    if (s_flip_pending && !(j == 0 && transition)) {
+      flip_if_asked();
+      frameTick = xTaskGetTickCount();
+      delay = 0;
+    }
     // Don't check right after switching: the new image's first frame comes
     // in through the transition.
     if (s_demo_pending || s_overlay != NULL ||
@@ -543,6 +612,11 @@ static void gfx_loop(void *arg) {
       play_demo();
       transition = true;  // back into the image
       continue;
+    }
+
+    if (s_flip_pending) {
+      flip_if_asked();
+      splashTick = xTaskGetTickCount();
     }
 
     if (s_overlay != NULL) {

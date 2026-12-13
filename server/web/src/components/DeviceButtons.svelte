@@ -1,6 +1,7 @@
 <script>
-  // What a paired matrix's Down button does on a short press and on a long
-  // press, and the guest WiFi code it can show.
+  // A paired matrix's own options: which way up it draws, what its Down
+  // button does on a short press and on a long press, and the guest WiFi
+  // code it can show.
   //
   // The WiFi code goes through the server straight to the matrix, which is
   // the only place it's kept; the dashboard can replace or remove it but
@@ -41,6 +42,9 @@
   let b = $state({ short: { action: 'none' }, long: { action: 'none' } });
   let error = $state('');
   let saving = $state(false);
+  // Which way up: follow the matrix's accelerometer, or lock it one way.
+  let autoRotate = $state(false);
+  let flipped = $state(false);
 
   let wifiOpen = $state(false);
   let name = $state('');      // what the matrix calls the network beside the QR code
@@ -72,6 +76,9 @@
       long: { minutes: 5, app: '', playlist: '', ...$state.snapshot(d.buttons?.long ?? { action: 'none' }) },
     };
     hasCode = !!d.wifiCode;
+    autoRotate = d.orientation === 'auto';
+    // Locking starts from the way it is now, so nothing jumps.
+    flipped = autoRotate ? !!d.flipped : d.orientation === 'flipped';
     error = wifiError = name = ssid = password = sending = '';
     reveal = false;
     wifiOpen = b.short.action === 'wifi' || b.long.action === 'wifi';
@@ -97,8 +104,10 @@
     saving = true;
     error = '';
     try {
-      await api(`/api/devices/${encodeURIComponent(device.id)}/buttons`, { method: 'PUT', json: { short: clean(b.short), long: clean(b.long) } });
-      toast(`Saved ${device.name}’s buttons`);
+      const base = `/api/devices/${encodeURIComponent(device.id)}`;
+      await api(`${base}/buttons`, { method: 'PUT', json: { short: clean(b.short), long: clean(b.long) } });
+      await api(`${base}/orientation`, { method: 'PUT', json: { orientation: autoRotate ? 'auto' : flipped ? 'flipped' : 'normal' } });
+      toast(`Saved ${device.name}’s options`);
       onsaved?.();
       dlg.close();
     } catch (err) {
@@ -129,16 +138,30 @@
 
 <dialog aria-labelledby="db-title" class="wide-dialog" bind:this={dlg} onclose={() => { ssid = password = ''; }}>
   <form method="dialog" novalidate onsubmit={save}>
+    <h2 id="db-title">{device ? `${device.name} options` : 'Options'}</h2>
+
+    <div class="stack" style="gap: .25rem">
+      <h3 class="group">Orientation</h3>
+      <label class="check">
+        <span class="stack" style="gap: 2px">Auto-rotate<span class="hint" style="font-weight: 400">Turn the matrix upside down and the picture follows.{#if autoRotate && device?.online} Right now it’s {device.flipped ? 'upside down' : 'the usual way up'}.{/if}</span></span>
+        <input type="checkbox" role="switch" bind:checked={autoRotate}>
+      </label>
+      <label class="check dims" inert={autoRotate}>
+        <span class="stack" style="gap: 2px">Upside down<span class="hint" style="font-weight: 400">Locked this way while auto-rotate is off. The buttons swap, so the top one still skips.</span></span>
+        <input type="checkbox" role="switch" bind:checked={flipped}>
+      </label>
+    </div>
+
     <div class="stack" style="gap: .5rem">
-      <h2 id="db-title">{device ? `${device.name}’s buttons` : 'Buttons'}</h2>
-      <span class="hint">Up always skips to the next app and Reset restarts the matrix. Down is yours: choose what a short press and a long press do.</span>
+      <h3 class="group">Buttons</h3>
+      <span class="hint">The top button always skips to the next app and Reset restarts the matrix. The other one is yours: choose what a short press and a long press do.</span>
     </div>
 
     {#each PRESSES as [key, title] (key)}
       {@const a = b[key]}
       <div class="stack" style="gap: .75rem">
         <div class="field">
-          <label for="db-{key}">{title} <span class="field-id">{key === 'long' ? 'hold for about a second' : 'Down button'}</span></label>
+          <label for="db-{key}">{title} <span class="field-id">{key === 'long' ? 'hold for about a second' : ''}</span></label>
           <select class="input" id="db-{key}" bind:value={a.action} onchange={() => { error = ''; if (a.action === 'wifi') wifiOpen = true; }}>
             <option value="none">Nothing</option>
             {#each GROUPS as [group, options] (group)}
@@ -219,12 +242,13 @@
     <span role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem">{error}</span>
     <div class="dialog-actions">
       <button class="btn ghost" type="button" onclick={() => dlg.close()}>Cancel</button>
-      <button class="btn primary" class:busy={saving} type="submit" disabled={saving}><span class="label">{saving ? 'Saving…' : 'Save buttons'}</span></button>
+      <button class="btn primary" class:busy={saving} type="submit" disabled={saving}><span class="label">{saving ? 'Saving…' : 'Save'}</span></button>
     </div>
   </form>
 </dialog>
 
 <style>
+  .group { margin: 0; font-size: .75rem; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
   .link-btn { border: 0; padding: 0; background: none; color: var(--mist); font: inherit; font-weight: 400; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
   .link-btn:hover { color: var(--haze); }
 </style>

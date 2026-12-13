@@ -3,6 +3,7 @@
 // Modified by ByteBoard contributors, 2026: parse the X-Brightness header
 // Modified by ByteBoard contributors, 2026: pinned-certificate HTTPS, device token and identity headers, 204 replies; reusable connections
 // Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
+// Modified by ByteBoard contributors, 2026: report which way up the picture is
 
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
@@ -30,6 +31,7 @@ static char s_mac[18] = "";
 static portMUX_TYPE s_status_lock = portMUX_INITIALIZER_UNLOCKED;
 static char s_screen[4] = "on";
 static char s_wifi_code[20] = "none";
+static volatile bool s_flipped = false;
 static volatile TickType_t s_last_ok = 0;
 static volatile bool s_ever_ok = false;
 
@@ -39,6 +41,8 @@ void remote_set_status(const char* screen, const char* wifi_code) {
   snprintf(s_wifi_code, sizeof(s_wifi_code), "%s", wifi_code);
   portEXIT_CRITICAL(&s_status_lock);
 }
+
+void remote_set_flipped(bool flipped) { s_flipped = flipped; }
 
 long remote_ms_since_ok(void) {
   if (!s_ever_ok) return -1;
@@ -67,6 +71,7 @@ static void prepare(esp_http_client_handle_t http,
   portEXIT_CRITICAL(&s_status_lock);
   esp_http_client_set_header(http, "X-Screen", screen);
   esp_http_client_set_header(http, "X-Wifi-Code", wifi_code);
+  esp_http_client_set_header(http, "X-Flipped", s_flipped ? "1" : "0");
 }
 
 void remote_set_identity(const char* firmware, const char* mac) {

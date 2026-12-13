@@ -1,6 +1,7 @@
 // Modified by ByteBoard contributors, 2024: remapped HUB75 pins and driver config for Adafruit MatrixPortal S3; added init logging
 // Modified by ByteBoard contributors, 2026: fade brightness changes; lock the panel between drawing and brightness; use panel size constants; 1% maps to the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blank the panel from a button, keeping the brightness asked for
+// Modified by ByteBoard contributors, 2026: draw the picture upside down on request
 
 #include "display.h"
 
@@ -162,9 +163,16 @@ void display_shutdown() {
   _matrix->stopDMAoutput();
 }
 
+static volatile int _flip = 0;
+
+void display_set_flip(int flip) { _flip = flip ? 1 : 0; }
+
+int display_get_flip() { return _flip; }
+
 void display_draw(const uint8_t *pix, int width, int height,
 		  int channels, int ixR, int ixG, int ixB) {
   xSemaphoreTake(_lock, portMAX_DELAY);
+  const int flip = _flip;  // one way up for the whole frame
   for (unsigned int i = 0; i < height; i++) {
     for (unsigned int j = 0; j < width; j++) {
       const uint8_t *p = &pix[(i * width + j) * channels];
@@ -172,7 +180,12 @@ void display_draw(const uint8_t *pix, int width, int height,
       uint8_t g = p[ixG];
       uint8_t b = p[ixB];
 
-      _matrix->drawPixelRGB888(j, i, r, g, b);
+      if (flip) {
+        // A half turn: the last dot of the last row comes first.
+        _matrix->drawPixelRGB888(width - 1 - j, height - 1 - i, r, g, b);
+      } else {
+        _matrix->drawPixelRGB888(j, i, r, g, b);
+      }
     }
   }
   _matrix->flipDMABuffer();

@@ -240,7 +240,7 @@ static void show_wifi(void) {
     s_wifi_page.total_ms = WIFI_MS;
     s_wifi_page_used = true;
     memset(&guest, 0, sizeof(guest));
-    gfx_overlay_show(draw_wifi, WIFI_MS);
+    gfx_overlay_show_fx(draw_wifi, WIFI_MS);
     return;
   }
 

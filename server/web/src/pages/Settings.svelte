@@ -61,7 +61,7 @@
   }
 
   const deviceState = (d) => (!d.lastSeen ? 'Not connected yet'
-    : d.online ? (d.screenOff ? 'Online · screen off' : d.inSync ? 'Online · up to date' : 'Online · updating')
+    : d.online ? (d.screenOff ? 'Online · screen off' : d.flipped ? 'Online · upside down' : d.inSync ? 'Online · up to date' : 'Online · updating')
     : 'Offline · last seen ' + fmtAgo(d.lastSeen));
 
   async function wakeDevice(d) {
@@ -335,7 +335,7 @@
         </span>
         <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
           {#if d.online && d.screenOff}<button class="btn small" type="button" onclick={() => wakeDevice(d)}>Turn screen on</button>{/if}
-          <button class="btn small" type="button" onclick={() => buttonsDlg.open(d)}>Buttons</button>
+          <button class="btn small" type="button" onclick={() => buttonsDlg.open(d)}>Options</button>
           <button class="btn small danger" type="button" onclick={() => removeDevice(d)}>Remove</button>
         </span>
       </div>

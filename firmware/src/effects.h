@@ -69,6 +69,11 @@ void effects_pairing(uint8_t *out, const uint8_t fp[32], uint32_t t_ms,
 // image waits for it.
 uint32_t effects_pairing_duration(void);
 
+// Turns the picture `from` half way round about its centre: t = 0 is the
+// picture as it is, t = 1 is it upside down. It shrinks a little on the way
+// so that it reads as the picture turning over. Easing is applied here.
+void effects_spin(const uint8_t *from, float t, uint8_t *out);
+
 // Picks a transition at random.
 enum effects_transition effects_random_transition(void);
 

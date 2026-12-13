@@ -449,3 +449,38 @@ func TestWifiCodeGoesStraightToTheDevice(t *testing.T) {
 		t.Fatal("the device list still says a code is set")
 	}
 }
+
+func TestOrientationReachesTheDevice(t *testing.T) {
+	_, h, dataDir := storeServer(t, []string{"a.star"})
+	id, token := pair(t, h, "Shelf")
+	path := "/api/devices/" + id + "/orientation"
+
+	first := decode[deviceEvent](t, deviceDo(h, "/api/device/events", token, nil))
+	if first.Orientation != "normal" {
+		t.Fatalf("a new device's orientation = %q", first.Orientation)
+	}
+	if rec := do(h, "PUT", path, `{"orientation":"sideways"}`, bearer); rec.Code != http.StatusBadRequest {
+		t.Fatalf("unknown orientation: %d", rec.Code)
+	}
+	if rec := do(h, "PUT", path, `{"orientation":"auto"}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", rec.Code)
+	}
+	if rec := do(h, "PUT", "/api/devices/nope/orientation", `{"orientation":"auto"}`, bearer); rec.Code != http.StatusNotFound {
+		t.Fatalf("unknown device: %d", rec.Code)
+	}
+	if rec := do(h, "PUT", path, `{"orientation":"auto"}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("auto: %d %s", rec.Code, rec.Body)
+	}
+	// The device hears at once, and says which way up it is drawing.
+	second := decode[deviceEvent](t, deviceDo(h, "/api/device/events?v="+itoa(first.Version), token, map[string]string{"X-Flipped": "1"}))
+	if second.Version == first.Version || second.Orientation != "auto" {
+		t.Fatalf("after auto: %+v", second)
+	}
+	list := decode[[]deviceView](t, do(h, "GET", "/api/devices", "", bearer))
+	if list[0].Orientation != "auto" || !list[0].Flipped {
+		t.Fatalf("device list = %+v", list[0])
+	}
+	if saved := readFileT(t, filepath.Join(dataDir, devicesFn)); !strings.Contains(saved, `"orientation": "auto"`) && !strings.Contains(saved, `"orientation":"auto"`) {
+		t.Fatalf("devices.json = %s", saved)
+	}
+}

@@ -85,13 +85,14 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
   - `GET /api/device/next`: WebP (or `204`) plus `X-Brightness` and `X-App-Id`, like `/api/apps/execute`.
   - The events reply also carries, for that device: `"buttons": {"short": {"action", "minutes"}, "long": {…}}`
     (the firmware carries out `screen`, `wifi`, `status` and `timer` itself and reports every other action),
-    `"wake"` (a change means turn the panel back on) and `"wifiCode": "pending"` (collect it now).
+    `"wake"` (a change means turn the panel back on), `"wifiCode": "pending"` (collect it now) and
+    `"orientation": "auto"|"normal"|"flipped"` (auto: the firmware follows its accelerometer).
   - `POST /api/device/button?press=up|short|long[&did=screen|wake]`: empty body; replies JSON
     `{"title", "text", "ms"}` (all optional, ASCII) for the panel to show. `429` if presses come under 250 ms apart.
   - `GET /api/device/wifi-code`: one-time `{"id", "name", "ssid", "password"}` (`name`: up to 10 ASCII characters to show beside the QR code) or `{"id", "clear": true}`; `204` if none.
     The firmware asks over its open events connection (it lacks the memory for another TLS handshake), and
     deletes its stored code by itself when neither button action is `wifi`, then reports `none`.
-  - The device adds `X-Screen: on|off` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
+  - The device adds `X-Screen: on|off`, `X-Flipped: 0|1` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
     "saved" depends on seeing that id come back.
   - `401` means the token was revoked; `403` means the request wasn't over TLS.
 

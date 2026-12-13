@@ -98,6 +98,17 @@ asked; it isn't shown. Use `--unpair` to go back to the image URL.
 - Images change with a short transition, by default picked at random:
   crossfade, push left, slide up or dissolve.
 
+## Orientation
+The board's accelerometer (an LIS3DH) lets the display know which way up it
+is. In the ByteBoard dashboard, under Settings → Devices → Options, a paired
+device can be set to auto-rotate, or locked the usual way up or upside down.
+With auto-rotate, turn the display over and the picture follows after about a
+second; lying flat or on its side, it stays as it was. Upside down, the UP and
+DOWN buttons swap, so the one on top still skips.
+
+`accel` in a serial monitor prints the mode, which way up the picture is, and
+a reading from the accelerometer.
+
 ## Buttons
 The MatrixPortal S3 has three buttons beside its USB port.
 
@@ -105,7 +116,7 @@ The MatrixPortal S3 has three buttons beside its USB port.
 - **UP** skips to the next image.
 - **DOWN** does whatever you assign to it, separately for a short press and
   for a long press (held for 0.6 seconds). You choose in the ByteBoard
-  dashboard under Settings → Devices → Buttons; this needs a paired device.
+  dashboard under Settings → Devices → Options; this needs a paired device.
 
 Four of the things DOWN can do are handled by the board and work with no
 network: turning the screen off and on, showing a guest WiFi code for 30
