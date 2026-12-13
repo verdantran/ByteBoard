@@ -124,7 +124,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
 | PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds or resumes the rotation |
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
-| POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"title", "text", "ms"}` for the panel to show. `did=` marks a press the matrix handled itself |
+| POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"icon", "title", "text", "level", "ms"}`, the card for the panel to show. `did=` marks a press the matrix handled itself |
 | GET | `/api/device/wifi-code` | device | Hands over a waiting guest WiFi code once: `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none |
 | GET | `/api/device/next` | device | Returns the next image (like `/api/apps/execute`), or a frame queued by skip, show, or message |
 | GET | `/api/sources/catalog?repo=&commit=` | ✓ | Manifest text and auto-categorised tags for every app at a commit. Built once per commit (~15 s for ~900 apps) and cached in `data/catalogs/`. |

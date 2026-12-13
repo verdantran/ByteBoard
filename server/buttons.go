@@ -183,9 +183,14 @@ func (s *Server) bumpDevices() {
 
 // --- presses
 
+// buttonReply is the card the device shows for a press: a symbol and a
+// title (at most nine characters) over one or two rows of ten characters.
+// The device draws the card and picks its colour from the symbol.
 type buttonReply struct {
+	Icon  string `json:"icon,omitempty"` // info, ok, warn, wifi, pause, play, back, list, sun, moon, timer or heart
 	Title string `json:"title,omitempty"`
 	Text  string `json:"text,omitempty"`
+	Level *int   `json:"level,omitempty"` // 0 to 100: drawn as a meter under the text
 	Ms    int    `json:"ms,omitempty"`
 }
 
@@ -230,7 +235,7 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 	switch a.Action {
 	case "skip":
 		if !s.showNext(ctx) {
-			return buttonReply{Text: "NO APPS"}
+			return buttonReply{Icon: "warn", Title: "NO APPS", Text: "nothing to show"}
 		}
 	case "pause":
 		s.mu.Lock()
@@ -238,31 +243,31 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 		paused := s.paused
 		s.mu.Unlock()
 		if paused {
-			return buttonReply{Text: "PAUSED"}
+			return buttonReply{Icon: "pause", Title: "PAUSED", Text: "staying on this"}
 		}
-		return buttonReply{Text: "PLAYING"}
+		return buttonReply{Icon: "play", Title: "PLAYING", Text: "moving on again"}
 	case "back":
 		s.mu.Lock()
 		prev := s.previous
 		s.mu.Unlock()
 		if prev == "" {
-			return buttonReply{Text: "NOTHING BEFORE"}
+			return buttonReply{Icon: "back", Title: "BACK", Text: "nothing before"}
 		}
 		if _, err := s.Show(ctx, prev); err != nil {
-			return buttonReply{Text: "CAN'T SHOW IT"}
+			return buttonReply{Icon: "warn", Title: "BACK", Text: "can't show it"}
 		}
 		s.requestAdvance()
 	case "favourite":
 		if _, err := s.Show(ctx, a.App); err != nil {
-			return buttonReply{Text: "CAN'T SHOW IT"}
+			return buttonReply{Icon: "warn", Title: "FAVOURITE", Text: "can't show it"}
 		}
 		s.requestAdvance()
 	case "playlist", "nextPlaylist":
 		name, err := s.switchPlaylist(a)
 		if err != nil {
-			return buttonReply{Text: "NO PLAYLIST"}
+			return buttonReply{Icon: "warn", Title: "PLAYLIST", Text: "none to play"}
 		}
-		return buttonReply{Title: "PLAYING", Text: name, Ms: 2500}
+		return buttonReply{Icon: "list", Title: "PLAYLIST", Text: name, Ms: 2500}
 	case "brightness":
 		s.mu.Lock()
 		p := planAt(s.now(), s.routinesLocked(), s.settings)
@@ -277,7 +282,7 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 		s.override = &brightnessOverride{Value: next, Kind: "button", Source: p.Source}
 		s.mu.Unlock()
 		s.publish()
-		return buttonReply{Title: "BRIGHTNESS", Text: strconv.Itoa(next) + "%"}
+		return buttonReply{Icon: "sun", Title: "BRIGHT", Text: strconv.Itoa(next) + "%", Level: &next}
 	case "night":
 		s.mu.Lock()
 		p := planAt(s.now(), s.routinesLocked(), s.settings)
@@ -290,17 +295,17 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 		s.mu.Unlock()
 		s.publish()
 		if on {
-			return buttonReply{Text: "NIGHT MODE"}
+			return buttonReply{Icon: "moon", Title: "NIGHT", Text: "on"}
 		}
-		return buttonReply{Text: "NIGHT MODE OFF"}
+		return buttonReply{Icon: "moon", Title: "NIGHT", Text: "off"}
 	case "name":
 		s.mu.Lock()
 		cur := s.current
 		s.mu.Unlock()
 		if cur == nil {
-			return buttonReply{Text: "NOTHING YET"}
+			return buttonReply{Icon: "info", Title: "SHOWING", Text: "nothing yet"}
 		}
-		return buttonReply{Title: "SHOWING", Text: asciiOnly(cur.Module.Name), Ms: 4000}
+		return buttonReply{Icon: "info", Title: "SHOWING", Text: asciiOnly(cur.Module.Name), Ms: 4000}
 	}
 	return buttonReply{} // none, or an action the device carries out itself
 }

@@ -123,7 +123,12 @@ network: turning the screen off and on, showing a guest WiFi code for 30
 seconds, a countdown timer, and a status page (address, WiFi signal, server
 connection, firmware version). The others (pause, back, show an app, switch
 playlist, brightness, night mode, name of the current app) are carried out by
-the server; if it can't be reached the panel says `NO SERVER`.
+the server; if it can't be reached the panel says so.
+
+Whatever a press does, the panel answers with a card: a symbol and a title on a
+tinted band, a line or two of text, and a bar that runs down while the card is
+up. Cards, the timer and the status pages arrive through the transition set
+for images.
 
 While the screen is off, any button turns it back on, and so does restarting
 the board. A scheduled brightness change does not.

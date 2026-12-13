@@ -92,7 +92,9 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
     `"wake"` (a change means turn the panel back on), `"wifiCode": "pending"` (collect it now) and
     `"orientation": "auto"|"normal"|"flipped"` (auto: the firmware follows its accelerometer).
   - `POST /api/device/button?press=up|short|long[&did=screen|wake]`: empty body; replies JSON
-    `{"title", "text", "ms"}` (all optional, ASCII) for the panel to show. `429` if presses come under 250 ms apart.
+    `{"icon", "title", "text", "level", "ms"}` (all optional, ASCII) for the panel to show as a card: `icon` names one
+    of the firmware's symbols (`firmware/src/card.c`), `title` is at most 9 characters, `text` at most 20, and
+    `level` (0 to 100) adds a meter. `429` if presses come under 250 ms apart.
   - `GET /api/device/wifi-code`: one-time `{"id", "name", "ssid", "password"}` (`name`: up to 10 ASCII characters to show beside the QR code) or `{"id", "clear": true}`; `204` if none.
     The firmware asks over its open events connection (it lacks the memory for another TLS handshake), and
     deletes its stored code by itself when neither button action is `wifi`, then reports `none`.

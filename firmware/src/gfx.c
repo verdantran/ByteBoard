@@ -6,6 +6,7 @@
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash on the first start after pairing
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
+// Modified by ByteBoard contributors, 2026: both images keep playing during a transition
 
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
@@ -104,6 +105,19 @@ static TickType_t s_play_started = 0;
 static uint8_t s_shown[EFFECTS_FRAME_BYTES];  // what's on the panel now
 static uint8_t s_frame[EFFECTS_FRAME_BYTES];  // next frame to show
 static uint8_t s_mix[EFFECTS_FRAME_BYTES];    // transition output
+static uint8_t s_from[EFFECTS_FRAME_BYTES];   // the outgoing image, during a transition
+
+// The image that was playing, kept so it carries on moving while the next
+// one arrives through a transition. play_webp hands its decoder over when
+// it stops; the transition steps it, then lets it go.
+static struct {
+  WebPAnimDecoder *dec;  // NULL: nothing kept
+  const void *buf;       // the data it reads, which must outlive it
+  int count, cw, ch;
+  int frame;             // the next frame to decode
+  int last_ts;           // timestamp of the frame before that
+  TickType_t due;        // when the next frame should go up
+} s_out;
 
 // What's playing, for deciding when a new image may take over.
 struct playback {
@@ -258,7 +272,8 @@ void gfx_flip(bool flipped) {
 }
 
 static void show(const uint8_t *rgb);
-static void transition_to(const uint8_t *to);
+struct incoming;
+static void transition_to(uint8_t *to, struct incoming *in);
 
 // Carries out a request to turn the picture over: what's on the panel turns
 // half way round, and from then on everything is drawn that way up. Called
@@ -300,7 +315,7 @@ static void play_overlay(void) {
   if (intro != NULL && s_overlay_fx) {
     memset(s_frame, 0, EFFECTS_FRAME_BYTES);
     intro(s_frame, 0);
-    transition_to(s_frame);
+    transition_to(s_frame, NULL);
     portENTER_CRITICAL(&s_play_lock);
     if (s_overlay == intro) s_overlay_start = xTaskGetTickCount();
     portEXIT_CRITICAL(&s_play_lock);
@@ -432,11 +447,72 @@ static void to_panel(const uint8_t *rgba, int cw, int ch, uint8_t *out) {
   }
 }
 
-// Animates from what's on the panel now (s_shown) to `to`.
-static void transition_to(const uint8_t *to) {
+static void out_drop(void) {
+  if (s_out.dec != NULL) WebPAnimDecoderDelete(s_out.dec);
+  s_out.dec = NULL;
+  s_out.buf = NULL;
+}
+
+// Keeps a decoder that has stopped playing, for the next transition. frame
+// is the next one it would decode, due at the given tick.
+static void out_keep(WebPAnimDecoder *dec, const void *buf, const WebPAnimInfo *info,
+                     int frame, int last_ts, TickType_t due) {
+  out_drop();
+  s_out.dec = dec;
+  s_out.buf = buf;
+  s_out.count = (int)info->frame_count;
+  s_out.cw = (int)info->canvas_width;
+  s_out.ch = (int)info->canvas_height;
+  s_out.frame = frame;
+  s_out.last_ts = last_ts;
+  s_out.due = due;
+}
+
+// Moves the outgoing image on a frame if one is due. Returns the frame to
+// transition from: `from` until the image has moved, s_from after.
+static const uint8_t *out_step(TickType_t now, const uint8_t *from) {
+  if (s_out.dec == NULL || s_out.count <= 1) return from;
+  if ((int32_t)(now - s_out.due) < 0) return from;
+  if (s_out.frame >= s_out.count) {  // round to the start again
+    WebPAnimDecoderReset(s_out.dec);
+    s_out.frame = 0;
+    s_out.last_ts = 0;
+  }
+  uint8_t *pix;
+  int ts;
+  if (!WebPAnimDecoderGetNext(s_out.dec, &pix, &ts)) {
+    out_drop();
+    return from;
+  }
+  to_panel(pix, s_out.cw, s_out.ch, s_from);
+  s_out.due = now + pdMS_TO_TICKS(ts - s_out.last_ts);
+  s_out.last_ts = ts;
+  s_out.frame++;
+  return s_from;
+}
+
+// The image arriving through a transition, so it can play as it arrives.
+// The pointers are play_webp's own place in the animation, moved on here.
+struct incoming {
+  WebPAnimDecoder *dec;
+  int count, cw, ch;
+  int *frame;         // the frame now in `to`
+  int *ts;            // its timestamp: when it ends
+  int *last_ts;       // the timestamp of the frame before it
+  TickType_t *shown;  // when it went up
+};
+
+// Animates from what's on the panel now (s_shown) to `to`. Neither side
+// stands still: the image that was playing carries on (if play_webp kept
+// it), and so does the arriving one when `in` is given. `to` is then
+// updated in place and is the frame to carry on from afterwards.
+static void transition_to(uint8_t *to, struct incoming *in) {
   int choice = s_transition;
   int ms = s_transition_ms;
+  TickType_t start = xTaskGetTickCount();
+  if (in != NULL) *in->shown = start;
   if (choice == GFX_TRANSITION_NONE || ms <= 0) {
+    out_drop();
     return;
   }
   enum effects_transition kind = choice == GFX_TRANSITION_RANDOM
@@ -445,15 +521,34 @@ static void transition_to(const uint8_t *to) {
   ESP_LOGI(TAG, "Transition: %s", effects_transition_name(kind));
 
   const TickType_t span = pdMS_TO_TICKS(ms);
-  TickType_t start = xTaskGetTickCount();
+  const uint8_t *from = s_shown;
   TickType_t tick = start;
   for (;;) {
-    TickType_t elapsed = xTaskGetTickCount() - start;
+    TickType_t now = xTaskGetTickCount();
+    TickType_t elapsed = now - start;
     if (elapsed >= span) break;
-    effects_transition(kind, s_shown, to, (float)elapsed / span, s_mix);
-    display_draw(s_mix, W, H, 3, 0, 1, 2);  // s_shown stays the "from" image
+    from = out_step(now, from);
+    // The arriving image plays once through at most; a short one waits on
+    // its last frame.
+    if (in != NULL && *in->frame + 1 < in->count &&
+        now - *in->shown >= pdMS_TO_TICKS(*in->ts - *in->last_ts)) {
+      uint8_t *pix;
+      int ts;
+      if (WebPAnimDecoderGetNext(in->dec, &pix, &ts)) {
+        to_panel(pix, in->cw, in->ch, to);
+        (*in->frame)++;
+        *in->last_ts = *in->ts;
+        *in->ts = ts;
+        *in->shown = now;
+      } else {
+        in = NULL;  // play_webp will meet the same error and report it
+      }
+    }
+    effects_transition(kind, from, to, (float)elapsed / span, s_mix);
+    display_draw(s_mix, W, H, 3, 0, 1, 2);  // s_shown stays as it was
     xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_TRANSITION_FRAME_MS));
   }
+  out_drop();
 }
 
 static bool may_switch(const struct playback *pb) {
@@ -470,6 +565,9 @@ static bool may_switch(const struct playback *pb) {
 // cut short for a newer image, -1 on error.
 static int play_webp(const uint8_t *buf, size_t len,
                      const struct playback *pb, bool transition) {
+  // The image that was playing is only kept for a transition.
+  if (!transition) out_drop();
+
   WebPData webpData;
   WebPDataInit(&webpData);
   webpData.bytes = buf;
@@ -510,7 +608,14 @@ static int play_webp(const uint8_t *buf, size_t len,
     // in through the transition.
     if (s_demo_pending || s_overlay != NULL ||
         (!(j == 0 && transition) && may_switch(pb))) {
-      WebPAnimDecoderDelete(decoder);
+      if (j == 0 && transition) {
+        // Nothing of this image has been shown; whatever was kept still is
+        // what's on the panel.
+        WebPAnimDecoderDelete(decoder);
+      } else {
+        // Carries on from here while whatever is next arrives.
+        out_keep(decoder, buf, &animation, j, lastTimestamp, frameTick + pdMS_TO_TICKS(delay));
+      }
       return 0;
     }
 
@@ -534,9 +639,15 @@ static int play_webp(const uint8_t *buf, size_t len,
       }
     }
     if (j == 0 && transition) {
-      transition_to(s_frame);
+      // It plays as it arrives, so j, timestamp and lastTimestamp may have
+      // moved on; frameTick is when the frame now in s_frame went up.
+      struct incoming in = {decoder, (int)animation.frame_count, (int)animation.canvas_width,
+                            (int)animation.canvas_height, &j, &timestamp, &lastTimestamp,
+                            &frameTick};
+      transition_to(s_frame, &in);
+    } else {
+      frameTick = xTaskGetTickCount();
     }
-    frameTick = xTaskGetTickCount();
     show(s_frame);
     delay = timestamp - lastTimestamp;
     lastTimestamp = timestamp;
@@ -552,7 +663,13 @@ static int play_webp(const uint8_t *buf, size_t len,
              animation.frame_count, (int)(worst * portTICK_PERIOD_MS));
   }
 
-  WebPAnimDecoderDelete(decoder);
+  // Kept at its start, in case the next thing arrives through a transition.
+  if (animation.frame_count > 1) {
+    WebPAnimDecoderReset(decoder);
+    out_keep(decoder, buf, &animation, 0, 0, xTaskGetTickCount());
+  } else {
+    WebPAnimDecoderDelete(decoder);
+  }
   return 1;
 }
 
@@ -560,6 +677,10 @@ static void gfx_loop(void *arg) {
   void *webp = NULL;
   size_t len = 0;
   size_t capacity = 0;
+  // The image before this one stays in its own buffer, so it can keep
+  // playing through the transition to the new one.
+  void *prev = NULL;
+  size_t prev_capacity = 0;
   struct playback pb = {.counter = 0, .loops = 0, .started = 0};
   bool transition = false;
 
@@ -577,20 +698,29 @@ static void gfx_loop(void *arg) {
         continue;
       }
       bool ok = true;
-      if (_state->len > capacity) {
+      // The new image goes in the spare buffer, which nothing may be
+      // reading any more.
+      if (s_out.buf != NULL && s_out.buf == prev) out_drop();
+      if (_state->len > prev_capacity) {
         void *buf = malloc(_state->len);
         if (buf == NULL) {
           ESP_LOGE(TAG, "Could not allocate local gfx buffer (%d bytes)",
                    _state->len);
           ok = false;  // keep what we have; retry next time round
         } else {
-          free(webp);
-          webp = buf;
-          capacity = _state->len;
+          free(prev);
+          prev = buf;
+          prev_capacity = _state->len;
         }
       }
       if (ok) {
-        memcpy(webp, _state->buf, _state->len);
+        memcpy(prev, _state->buf, _state->len);
+        void *was = webp;
+        size_t was_capacity = capacity;
+        webp = prev;
+        capacity = prev_capacity;
+        prev = was;
+        prev_capacity = was_capacity;
         len = _state->len;
         if (pb.counter != 0 || pb.loops > 0) {
           ESP_LOGI(TAG, "Switching image after %d loop(s)", pb.loops);
