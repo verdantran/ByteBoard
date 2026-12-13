@@ -130,7 +130,11 @@ static void json_action(const cJSON *buttons, const char *key, char *out,
 
 // Collects a guest WiFi code the dashboard has just sent for this device
 // and stores it. The server hands it over once and keeps no copy.
-static void collect_wifi_code(void) {
+//
+// It asks over the events connection that is already open. A new connection
+// would need another TLS handshake, and with the connections the device
+// keeps open there may not be the internal memory left for one.
+static void collect_wifi_code(struct remote_session *session) {
   static char url[CONFIG_SERVER_MAX_LEN + 32];
   snprintf(url, sizeof(url), "%s/api/device/wifi-code", s_cfg->server);
   struct remote_request req = {
@@ -140,7 +144,9 @@ static void collect_wifi_code(void) {
       .max_len = 1024,
   };
   struct remote_response resp;
-  if (remote_request(&req, &resp) || resp.status != 200 || resp.body == NULL) {
+  int failed = session ? remote_session_request(session, &req, &resp)
+                       : remote_request(&req, &resp);
+  if (failed || resp.status != 200 || resp.body == NULL) {
     ESP_LOGW(TAG, "Could not collect the WiFi code (HTTP %d)", resp.status);
     free(resp.body);
     return;
@@ -203,8 +209,9 @@ static int json_int(const cJSON *obj, const char *key, int fallback, int lo,
 }
 
 // Applies a state from the server. Returns 0 on success.
-static int apply_state(const char *body, size_t len, double *version,
-                       double *advance, bool *have_advance) {
+static int apply_state(struct remote_session *session, const char *body,
+                       size_t len, double *version, double *advance,
+                       bool *have_advance) {
   cJSON *root = cJSON_ParseWithLength(body, len);
   if (root == NULL) {
     ESP_LOGE(TAG, "Server sent invalid JSON");
@@ -278,7 +285,7 @@ static int apply_state(const char *body, size_t len, double *version,
     *have_advance = true;
   }
   cJSON_Delete(root);
-  if (collect) collect_wifi_code();
+  if (collect) collect_wifi_code(session);
   return 0;
 }
 
@@ -312,8 +319,8 @@ static void events_task(void *arg) {
     if (failed) {
       wait_ms = retry_ms;
     } else if (resp.status == 200 && resp.body != NULL) {
-      if (apply_state((const char *)resp.body, resp.len, &version, &advance,
-                      &have_advance)) {
+      if (apply_state(session, (const char *)resp.body, resp.len, &version,
+                      &advance, &have_advance)) {
         wait_ms = retry_ms;
       } else {
         accepted();

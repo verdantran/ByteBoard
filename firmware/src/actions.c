@@ -17,6 +17,7 @@
 #include "gfx.h"
 #include "remote.h"
 #include "version.h"
+#include "wifi_page.h"
 
 static const char *TAG = "actions";
 
@@ -71,6 +72,15 @@ struct page {
 static struct page s_pages[PAGES_MAX];
 static int s_page_count;
 static uint32_t s_page_ms;
+
+// The guest WiFi page, when the network fits a QR code. Filled by our task
+// before the page is shown and wiped once it has gone.
+static struct wifi_page s_wifi_page;
+static volatile bool s_wifi_page_used;
+
+static void draw_wifi(uint8_t *rgb, uint32_t ms) {
+  wifi_page_draw(rgb, &s_wifi_page, ms);
+}
 
 static TickType_t s_timer_end;  // 0: no timer running
 static volatile bool s_timer_on;
@@ -219,6 +229,20 @@ static void show_wifi(void) {
     label(NULL, "NO WIFI CODE SET", 2500);
     return;
   }
+  // A code to scan, if the name and password are short enough to fit one
+  // on the panel; otherwise they are spelt out, a page at a time.
+  gfx_overlay_clear(draw_wifi);  // the graphics task must not read half a change
+  vTaskDelay(pdMS_TO_TICKS(60));
+  s_wifi_page.size = wifi_qr_encode(guest.ssid, guest.password, s_wifi_page.modules);
+  if (s_wifi_page.size > 0) {
+    snprintf(s_wifi_page.ssid, sizeof(s_wifi_page.ssid), "%s", guest.ssid);
+    s_wifi_page.total_ms = WIFI_MS;
+    s_wifi_page_used = true;
+    memset(&guest, 0, sizeof(guest));
+    gfx_overlay_show(draw_wifi, WIFI_MS);
+    return;
+  }
+
   int n = 0;
   set_page(n++, "WIFI", guest.ssid, false);
   size_t len = strlen(guest.password);
@@ -372,6 +396,12 @@ static void actions_task(void *arg) {
       s_guest_note = 0;
       label("WIFI CODE", note == 1 ? "saved" : "removed", 2500);
     }
+    // The code on the WiFi page holds the password: wipe it once the page
+    // has gone.
+    if (s_wifi_page_used && gfx_overlay_current() != draw_wifi) {
+      s_wifi_page_used = false;
+      memset(&s_wifi_page, 0, sizeof(s_wifi_page));
+    }
     if (s_wake_pending) {
       s_wake_pending = false;
       if (s_screen_off) {
@@ -398,6 +428,23 @@ void actions_set_buttons(const struct button_config *buttons) {
            buttons->long_press[0] ? buttons->long_press : "none");
   if (config_save_buttons(buttons)) {
     ESP_LOGE(TAG, "Could not save the button actions");
+  }
+  // Once neither press shows the guest WiFi code there is no reason to keep
+  // it: taking the action away removes the code from the device.
+  if (strcmp(buttons->short_press, "wifi") != 0 &&
+      strcmp(buttons->long_press, "wifi") != 0) {
+    static struct guest_wifi guest;  // only the events task comes here
+    bool stored = config_load_guest(&guest) == 0 && guest.ssid[0] != '\0';
+    memset(&guest, 0, sizeof(guest));
+    if (stored) {
+      if (config_save_guest(&guest)) {
+        ESP_LOGE(TAG, "Could not remove the guest WiFi code");
+      } else {
+        ESP_LOGI(TAG, "Guest WiFi code removed: no button shows it any more");
+        gfx_overlay_clear(draw_wifi);
+        actions_guest_changed(false);
+      }
+    }
   }
 }
 

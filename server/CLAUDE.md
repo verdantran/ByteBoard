@@ -89,6 +89,8 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
   - `POST /api/device/button?press=up|short|long[&did=screen|wake]`: empty body; replies JSON
     `{"title", "text", "ms"}` (all optional, ASCII) for the panel to show. `429` if presses come under 250 ms apart.
   - `GET /api/device/wifi-code`: one-time `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none.
+    The firmware asks over its open events connection (it lacks the memory for another TLS handshake), and
+    deletes its stored code by itself when neither button action is `wifi`, then reports `none`.
   - The device adds `X-Screen: on|off` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
     "saved" depends on seeing that id come back.
   - `401` means the token was revoked; `403` means the request wasn't over TLS.

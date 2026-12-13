@@ -53,8 +53,16 @@
   // A WiFi password is only sent from a page the browser treats as secure.
   const secure = typeof window !== 'undefined' && window.isSecureContext;
   const usesWifi = $derived(b.short.action === 'wifi' || b.long.action === 'wifi');
+  // The matrix shows the code as a QR to scan when it fits the panel's 32
+  // rows (the firmware's wifi_qr.c: 53 bytes, 18 of them fixed), and spells
+  // it out otherwise.
+  const escaped = (s) => s.length + (s.match(/[\\;,:"]/g)?.length ?? 0);
+  const fitsQR = $derived(escaped(ssid.trim()) + escaped(password) <= 35);
+  // "Saved" matters: the matrix drops the code when neither press shows it.
+  const savedWifi = $derived(device?.buttons?.short?.action === 'wifi' || device?.buttons?.long?.action === 'wifi');
   const wifiBlocked = $derived(!secure ? 'Open the dashboard over HTTPS to send a WiFi password.'
-    : !device?.online ? 'The matrix has to be online to receive it.' : '');
+    : !device?.online ? 'The matrix has to be online to receive it.'
+    : !savedWifi ? 'Save a press as “Show the guest WiFi code” first.' : '');
 
   export async function open(d) {
     device = d;
@@ -175,7 +183,7 @@
         <div class="notice" role="note">
           <span><b>Anyone who can reach the matrix can see this.</b> One press shows the network name and password on the display for 30 seconds, so only set a code you’re happy to hand to visitors: a guest network, not your main WiFi password.</span>
         </div>
-        <span class="hint">The code is sent straight to the matrix and kept only there. It isn’t saved on the server and can’t be read back here, only replaced or removed.{#if hasCode && !usesWifi} Neither press shows it yet.{/if}</span>
+        <span class="hint">The code is sent straight to the matrix and kept only there. It isn’t saved on the server and can’t be read back here, only replaced or removed.{#if hasCode && !usesWifi} Neither press shows it, so saving will remove it from the matrix.{:else if !usesWifi} Choose “Show the guest WiFi code” for a press and save before sending one.{/if}</span>
         <div class="stack dims" style="gap: 1.15rem" inert={!!wifiBlocked || !!sending}>
           <div class="field">
             <label for="db-ssid">Network name</label>
@@ -188,6 +196,9 @@
               bind:value={password} oninput={() => { wifiError = ''; }}>
           </div>
         </div>
+        {#if ssid.trim() && !wifiBlocked}
+          <span class="hint">{fitsQR ? 'Shown as a QR code that guests scan to join.' : 'Too long for a QR code on the matrix, so the name and password will be spelt out instead. Together they need to be 35 characters or fewer.'}</span>
+        {/if}
         <span role="alert" class="error-text" style="font-family: var(--sans); font-size: .8125rem">{wifiError || wifiBlocked}</span>
         <div style="display: flex; gap: .5rem; flex-wrap: wrap; justify-content: space-between">
           {#if hasCode}
