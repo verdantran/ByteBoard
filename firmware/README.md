@@ -123,15 +123,19 @@ USB in a serial monitor:
 ```
 set guest_ssid Home-Guest
 set guest_password the-guest-password
+set guest_name Our WiFi
 ```
+`guest_name` is optional: up to 10 characters to show beside the QR code
+("Guest WiFi" if you leave it out).
 `show` lists the network name but never the password. Anyone who can press the
 button can scan or read the code off the panel, and the storage is not
 encrypted, so use a guest network rather than your main WiFi password.
 
 The code is shown as a QR code that a phone's camera reads as "join this
-network", beside the network's name. The panel is 32 dots tall, which limits
-the code to 29 modules a side: the name and password together can be up to 35
-characters. Longer ones are spelt out a page at a time instead.
+network", beside the short name you gave it. The network's real name and its
+password are only inside the code. The panel is 32 dots tall, which limits
+the code to 29 modules a side: the network name and password together can
+be up to 35 characters. Longer ones are spelt out a page at a time instead.
 
 When neither press of DOWN is set to show the WiFi code, the board deletes
 the stored code.

@@ -323,7 +323,7 @@ func TestWifiCodeGoesStraightToTheDevice(t *testing.T) {
 		t.Fatalf("no press shows the code: %d %s", rec.Code, rec.Body)
 	}
 	setButtons(t, h, id, `{"short":{"action":"wifi"}}`)
-	body := `{"ssid":"Guests","password":"` + secret + `"}`
+	body := `{"name":"Our WiFi","ssid":"Guests","password":"` + secret + `"}`
 	path := "/api/devices/" + id + "/wifi-code"
 
 	// From a remote browser over plain HTTP: refused before anything is held.
@@ -337,6 +337,9 @@ func TestWifiCodeGoesStraightToTheDevice(t *testing.T) {
 	}
 	if rec := secureDo(h, "PUT", path, `{"ssid":"Guests","password":"pässword"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("a password the matrix can't draw: %d", rec.Code)
+	}
+	if rec := secureDo(h, "PUT", path, `{"name":"Much too long","ssid":"Guests","password":"x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("a display name that doesn't fit: %d", rec.Code)
 	}
 	// The device isn't connected: nothing is held for later.
 	if rec := secureDo(h, "PUT", path, body); rec.Code != http.StatusConflict {
@@ -377,8 +380,8 @@ func TestWifiCodeGoesStraightToTheDevice(t *testing.T) {
 		t.Fatalf("the dashboard heard %d before the device confirmed", code)
 	case <-time.After(150 * time.Millisecond):
 	}
-	got := decode[struct{ ID, SSID, Password string }](t, deviceDo(h, "/api/device/wifi-code", token, nil))
-	if got.SSID != "Guests" || got.Password != secret || got.ID == "" {
+	got := decode[struct{ ID, Name, SSID, Password string }](t, deviceDo(h, "/api/device/wifi-code", token, nil))
+	if got.Name != "Our WiFi" || got.SSID != "Guests" || got.Password != secret || got.ID == "" {
 		t.Fatalf("collected %+v", got)
 	}
 	if rec := deviceDo(h, "/api/device/wifi-code", token, nil); rec.Code != http.StatusNoContent {

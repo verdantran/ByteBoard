@@ -19,8 +19,6 @@
 #define BAR_Y 30
 
 #define WAVE_STEP_MS 320  // one arc of the symbol lights per step
-#define SCROLL_MS 110     // a long name moves one dot in this time
-#define SCROLL_GAP 14     // dots between the end of the name and its repeat
 
 static void dot(uint8_t *rgb, int x, int y, uint8_t r, uint8_t g, uint8_t b) {
   if (x < 0 || y < 0 || x >= DISPLAY_WIDTH || y >= DISPLAY_HEIGHT) return;
@@ -60,25 +58,28 @@ static void draw_icon(uint8_t *rgb, uint32_t ms) {
   }
 }
 
-static void draw_name(uint8_t *rgb, const char *ssid, uint32_t ms) {
-  int n = (int)strlen(ssid);
+static void draw_name(uint8_t *rgb, const char *name) {
+  int n = (int)strlen(name);
+  if (n > SIDE_COLS * 2) n = SIDE_COLS * 2;
   if (n <= SIDE_COLS) {
     int w = font_width(n, 1);
-    font_draw(rgb, SIDE_X + (SIDE_W - 1 - w) / 2, 16, ssid, 1, 235, 235, 240);
-  } else if (n <= SIDE_COLS * 2) {
-    // Two rows, the second centred under the first.
-    int rest = n - SIDE_COLS;
-    font_draw_n(rgb, SIDE_X, 12, ssid, SIDE_COLS, 1, 235, 235, 240);
-    font_draw(rgb, SIDE_X + (SIDE_W - 1 - font_width(rest, 1)) / 2, 20,
-              ssid + SIDE_COLS, 1, 235, 235, 240);
-  } else {
-    // Too long for two rows: it scrolls past, over and over. The tile and
-    // the gap beside it are drawn afterwards and cover what runs off.
-    int span = n * FONT_ADVANCE + SCROLL_GAP;
-    int shift = (int)((ms / SCROLL_MS) % (uint32_t)span);
-    font_draw(rgb, SIDE_X - shift, 16, ssid, 1, 235, 235, 240);
-    font_draw(rgb, SIDE_X - shift + span, 16, ssid, 1, 235, 235, 240);
+    font_draw_n(rgb, SIDE_X + (SIDE_W - 1 - w) / 2, 16, name, n, 1, 235, 235, 240);
+    return;
   }
+  // Two rows. Break at a space when both halves then fit, dropping the
+  // space; otherwise after five characters.
+  int first = SIDE_COLS, second = SIDE_COLS;
+  for (int i = SIDE_COLS; i >= 1; i--) {
+    if (name[i] == ' ' && n - i - 1 <= SIDE_COLS) {
+      first = i;
+      second = i + 1;
+      break;
+    }
+  }
+  font_draw_n(rgb, SIDE_X + (SIDE_W - 1 - font_width(first, 1)) / 2, 12, name,
+              first, 1, 235, 235, 240);
+  font_draw_n(rgb, SIDE_X + (SIDE_W - 1 - font_width(n - second, 1)) / 2, 20,
+              name + second, n - second, 1, 235, 235, 240);
 }
 
 static void draw_bar(uint8_t *rgb, const struct wifi_page *p, uint32_t ms) {
@@ -120,8 +121,8 @@ static void draw_code(uint8_t *rgb, const struct wifi_page *p) {
 }
 
 void wifi_page_draw(uint8_t *rgb, const struct wifi_page *p, uint32_t ms) {
-  draw_name(rgb, p->ssid, ms);
   draw_code(rgb, p);
+  draw_name(rgb, p->name);
   draw_icon(rgb, ms);
   draw_bar(rgb, p, ms);
 }

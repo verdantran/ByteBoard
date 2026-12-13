@@ -66,6 +66,9 @@ const (
 	// minPressGap: presses from one device closer together than this are
 	// ignored, so a stuck or hostile device can't flood the server.
 	minPressGap = 250 * time.Millisecond
+	// maxWifiNameLen is what fits beside the QR code on the panel: two rows
+	// of five characters.
+	maxWifiNameLen = 10
 	// wifiCodeWait is how long a guest WiFi code waits in memory for its
 	// device to collect it and say so.
 	wifiCodeWait = 15 * time.Second
@@ -461,6 +464,7 @@ func (s *Server) handleClearOverride(w http.ResponseWriter, r *http.Request) {
 // to a device. It lives here for at most wifiCodeWait.
 type pendingWifi struct {
 	id       string // the device reports this back once it has stored the code
+	name     string
 	ssid     string
 	password string
 	clear    bool
@@ -483,6 +487,7 @@ func secureRequest(r *http.Request) bool {
 
 func (s *Server) handlePutWifiCode(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Name     string `json:"name"` // what the panel calls the network beside the QR code
 		SSID     string `json:"ssid"`
 		Password string `json:"password"`
 	}
@@ -502,11 +507,14 @@ func (s *Server) handlePutWifiCode(w http.ResponseWriter, r *http.Request) {
 	case len(body.Password) > 63:
 		http.Error(w, "The password can be at most 63 characters.", http.StatusBadRequest)
 		return
-	case !isPrintableASCII(body.SSID) || !isPrintableASCII(body.Password):
+	case len(body.Name) > maxWifiNameLen:
+		http.Error(w, "The display name can be at most "+strconv.Itoa(maxWifiNameLen)+" characters.", http.StatusBadRequest)
+		return
+	case !isPrintableASCII(body.Name) || !isPrintableASCII(body.SSID) || !isPrintableASCII(body.Password):
 		http.Error(w, "The matrix can only show plain letters, digits and symbols (ASCII).", http.StatusBadRequest)
 		return
 	}
-	s.relayWifiCode(w, r, &pendingWifi{ssid: body.SSID, password: body.Password})
+	s.relayWifiCode(w, r, &pendingWifi{name: strings.TrimSpace(body.Name), ssid: body.SSID, password: body.Password})
 }
 
 func (s *Server) handleDeleteWifiCode(w http.ResponseWriter, r *http.Request) {
@@ -597,7 +605,7 @@ func (s *Server) handleDeviceWifiCode(w http.ResponseWriter, r *http.Request, d 
 	if p.clear {
 		writeJSON(w, map[string]any{"id": p.id, "clear": true})
 	} else {
-		writeJSON(w, map[string]any{"id": p.id, "ssid": p.ssid, "password": p.password})
+		writeJSON(w, map[string]any{"id": p.id, "name": p.name, "ssid": p.ssid, "password": p.password})
 	}
 	s.bumpDevices() // nothing is pending any more
 }

@@ -38,6 +38,7 @@ static const char *TAG = "config";
 #define KEY_GUEST_SSID "guest_ssid"
 #define KEY_GUEST_PASSWORD "guest_password"
 #define KEY_GUEST_ID "guest_id"
+#define KEY_GUEST_NAME "guest_name"
 
 #define TOKEN_PREFIX "bbd_"
 
@@ -103,6 +104,7 @@ int config_load_guest(struct guest_wifi *g) {
   int ret = load_str(nvs, KEY_GUEST_SSID, g->ssid, sizeof(g->ssid));
   ret |= load_str(nvs, KEY_GUEST_PASSWORD, g->password, sizeof(g->password));
   ret |= load_str(nvs, KEY_GUEST_ID, g->id, sizeof(g->id));
+  ret |= load_str(nvs, KEY_GUEST_NAME, g->name, sizeof(g->name));
   nvs_close(nvs);
   return ret;
 }
@@ -258,6 +260,17 @@ static const char *validate(const char *key, const char *value) {
 
   // The guest network is shown on the panel, so it must be text the panel's
   // font can draw.
+  if (strcmp(key, KEY_GUEST_NAME) == 0) {
+    if (len > CONFIG_GUEST_NAME_MAX_LEN) {
+      return "guest_name must be at most 10 characters";
+    }
+    for (size_t i = 0; i < len; i++) {
+      if (value[i] < 32 || value[i] > 126) {
+        return "guest_name must be plain ASCII text";
+      }
+    }
+    return NULL;
+  }
   if (strcmp(key, KEY_GUEST_SSID) == 0 || strcmp(key, KEY_GUEST_PASSWORD) == 0) {
     bool is_ssid = strcmp(key, KEY_GUEST_SSID) == 0;
     if (len > (is_ssid ? CONFIG_SSID_MAX_LEN : CONFIG_PASSWORD_MAX_LEN - 1)) {
@@ -280,7 +293,7 @@ static const char *validate(const char *key, const char *value) {
     return "splash must be plasma, greyscale, ripples, starfield, fire or random";
   }
 
-  return "unknown setting (use ssid, password, url, server, token, cert, splash, guest_ssid or guest_password)";
+  return "unknown setting (use ssid, password, url, server, token, cert, splash, guest_name, guest_ssid or guest_password)";
 }
 
 static esp_err_t save(const char *key, const char *value) {
@@ -309,6 +322,7 @@ int config_save_guest(const struct guest_wifi *g) {
   esp_err_t err = save(KEY_GUEST_SSID, g->ssid);
   if (err == ESP_OK) err = save(KEY_GUEST_PASSWORD, none ? "" : g->password);
   if (err == ESP_OK) err = save(KEY_GUEST_ID, none ? "" : g->id);
+  if (err == ESP_OK) err = save(KEY_GUEST_NAME, none ? "" : g->name);
   return err != ESP_OK;
 }
 
@@ -417,7 +431,10 @@ static void cmd_set(const char *key, const char *value) {
   // too. The id tells a paired server that one is set, and nothing more.
   if (strcmp(key, KEY_GUEST_SSID) == 0 || strcmp(key, KEY_GUEST_PASSWORD) == 0) {
     bool removed = strcmp(key, KEY_GUEST_SSID) == 0 && value[0] == '\0';
-    if (removed) save(KEY_GUEST_PASSWORD, "");
+    if (removed) {
+      save(KEY_GUEST_PASSWORD, "");
+      save(KEY_GUEST_NAME, "");
+    }
     save(KEY_GUEST_ID, removed ? "" : "usb");
     printf(REPLY_OK "%s %s\n", key, value[0] ? "saved" : "removed");
     return;
@@ -455,7 +472,12 @@ static void cmd_show(void) {
   // The guest network's password is never echoed back either.
   static struct guest_wifi guest;
   config_load_guest(&guest);
-  printf(REPLY_OK "guest wifi: %s\n", guest.ssid[0] ? guest.ssid : "(not set)");
+  if (guest.ssid[0]) {
+    printf(REPLY_OK "guest wifi: %s (shown as \"%s\")\n", guest.ssid,
+           guest.name[0] ? guest.name : "Guest WiFi");
+  } else {
+    printf(REPLY_OK "guest wifi: (not set)\n");
+  }
   struct button_config buttons;
   config_load_buttons(&buttons);
   printf(REPLY_OK "button: short %s, long %s\n",
@@ -508,6 +530,7 @@ static void cmd_help(void) {
   printf(REPLY_OK "  set splash <style>    plasma, greyscale, ripples, starfield, fire, random\n");
   printf(REPLY_OK "  set guest_ssid <name> guest WiFi to show from the button\n");
   printf(REPLY_OK "  set guest_password <pass>  its password (blank = open)\n");
+  printf(REPLY_OK "  set guest_name <name> what the panel calls it (10 characters)\n");
   printf(REPLY_OK "  set <key>             (no value) removes url/server/token/cert/splash/guest_ssid\n");
   printf(REPLY_OK "  demo secure|insecure  replay the splash's padlock finale\n");
   printf(REPLY_OK "  demo pairing          replay the pairing animation\n");

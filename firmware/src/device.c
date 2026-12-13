@@ -173,6 +173,11 @@ static void collect_wifi_code(struct remote_session *session) {
     snprintf(guest.id, sizeof(guest.id), "%s", id->valuestring);
     snprintf(guest.ssid, sizeof(guest.ssid), "%s", ssid->valuestring);
     snprintf(guest.password, sizeof(guest.password), "%s", password->valuestring);
+    // What the panel calls the network; cut to what fits if it's too long.
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(root, "name");
+    if (cJSON_IsString(name)) {
+      snprintf(guest.name, sizeof(guest.name), "%s", name->valuestring);
+    }
     ok = true;
   }
   cJSON_Delete(root);

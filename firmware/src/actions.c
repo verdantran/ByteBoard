@@ -235,7 +235,8 @@ static void show_wifi(void) {
   vTaskDelay(pdMS_TO_TICKS(60));
   s_wifi_page.size = wifi_qr_encode(guest.ssid, guest.password, s_wifi_page.modules);
   if (s_wifi_page.size > 0) {
-    snprintf(s_wifi_page.ssid, sizeof(s_wifi_page.ssid), "%s", guest.ssid);
+    snprintf(s_wifi_page.name, sizeof(s_wifi_page.name), "%s",
+             guest.name[0] ? guest.name : "Guest WiFi");
     s_wifi_page.total_ms = WIFI_MS;
     s_wifi_page_used = true;
     memset(&guest, 0, sizeof(guest));
