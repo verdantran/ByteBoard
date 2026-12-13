@@ -7,7 +7,7 @@ control it, firmware for the board that drives the panel, and a printable enclos
 |---|---|
 | [`server/`](server) | The server and dashboard. A Go API that renders [pixlet](https://github.com/tronbyt/pixlet) apps (`.star` files) to WebP, and a Svelte dashboard for choosing what the matrix shows. Runs in Docker. |
 | [`firmware/`](firmware) | Firmware for the [Adafruit MatrixPortal S3](https://www.adafruit.com/product/5778) driving a 64×32 HUB75 panel. A fork of [tidbyt/hdk](https://github.com/tidbyt/hdk). |
-| [`enclosure/`](enclosure) | A Python script that generates the STL for a one-piece case holding the panel and the board. |
+| [`enclosure/`](enclosure) | A one-piece case holding the panel and the board: [`byteboard_enclosure.stl`](enclosure/byteboard_enclosure.stl), ready to print, and the Python script that generates it. |
 
 Each folder has its own readme with setup instructions. The usual order is:
 
@@ -55,7 +55,7 @@ No heat-set inserts, nuts or washers are needed.
 | Print settings | 0.4 mm nozzle, 0.2 mm layers, at least 4 walls, 15–20% infill, no supports, printed back-down. |
 | 2 mm hex key | For the panel screws. Needs at least 30 mm of reach, as the heads sit in deep recesses. |
 | 1.5 mm hex key | For the board screws. |
-| Python with `numpy` and `manifold3d` | To generate the STL files. `python enclosure/enclosure.py --board` and `--test` make small pieces for checking the fit first. |
+| Python with `numpy` and `manifold3d` | Only to change the case or make test pieces; the finished case is `enclosure/byteboard_enclosure.stl`. `python enclosure/enclosure.py --board` and `--test` make small pieces for checking the fit first. |
 
 You also need somewhere to run the server: any computer that runs Docker, such as a Raspberry Pi.
 
