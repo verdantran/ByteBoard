@@ -371,6 +371,10 @@ dialog form { display: flex; flex-direction: column; gap: 1.15rem; padding: clam
 dialog p { font-size: .9375rem; }
 dialog ul { margin: 0; padding-left: 1.25rem; display: flex; flex-direction: column; gap: .5rem; font-size: .875rem; line-height: 1.55; color: var(--mist); }
 dialog ul b { color: var(--haze); font-weight: 600; }
+.pair-status { display: inline-flex; align-items: center; gap: .6rem; font-size: .875rem; color: var(--mist); }
+.pair-status.ok { color: var(--mint); }
+.pair-status .dot-live.off { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: blink 1.6s ease-in-out infinite; }
+dialog .bezel { padding: .5rem; border-radius: 1.1rem; box-shadow: none; }
 .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; padding-top: .35rem; }
 .wide-dialog { width: min(40rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); }
 .wide-dialog form { gap: 1.5rem; }

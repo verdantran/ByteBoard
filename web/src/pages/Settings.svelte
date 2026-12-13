@@ -9,6 +9,7 @@
   import { toast } from '../lib/toast.svelte.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
+  import PairingMatrix from '../components/PairingMatrix.svelte';
 
   let status = $state(null);
   let ready = $state(false);
@@ -25,6 +26,8 @@
   let pairName = $state('');
   let pairing = $state(false);
   let paired = $state(null); // the device just paired, while its token is on show
+  let pairedSeen = $state(false); // that device has made its first request with its token
+  let pairWatch = 0;
   let tokenDlg, tokenInput, pairInput = $state();
 
   const label = (pct) => (pct === 0 ? 'Off' : pct + '%');
@@ -81,7 +84,7 @@
       try { image = await api('/api/apps/current'); } catch { /* the waiting scene stays */ }
     })().catch((e) => toast(e.message, { bad: true }));
     const off = guard(() => dirty);
-    return () => { timers.forEach(clearInterval); off(); };
+    return () => { timers.forEach(clearInterval); clearInterval(pairWatch); off(); };
   });
 
   async function save(e) {
@@ -116,13 +119,37 @@
       const d = await api('/api/devices', { method: 'POST', json: { name } });
       pairName = '';
       paired = d;
+      pairedSeen = false;
       tokenDlg.showModal();
       loadDevices();
+      watchPaired(d.id);
     } catch (err) {
       toast(err.message, { bad: true });
     } finally {
       pairing = false;
     }
+  }
+
+  // While the token dialog is open, ask often whether the new device has
+  // connected, so the dialog can show it the moment it does.
+  function watchPaired(id) {
+    clearInterval(pairWatch);
+    pairWatch = setInterval(async () => {
+      try {
+        const list = await api('/api/devices');
+        devices = list;
+        if (list.find((x) => x.id === id)?.lastSeen) {
+          pairedSeen = true;
+          clearInterval(pairWatch);
+        }
+      } catch { /* try again on the next tick */ }
+    }, 2000);
+  }
+
+  function closedToken() {
+    clearInterval(pairWatch);
+    paired = null;
+    pairedSeen = false;
   }
 
   async function removeDevice(d) {
@@ -304,9 +331,16 @@
 {/if}
 
 <!-- The token must not linger in the page once the dialog is closed. -->
-<dialog aria-labelledby="token-title" bind:this={tokenDlg} onclose={() => { paired = null; }}>
+<dialog aria-labelledby="token-title" bind:this={tokenDlg} onclose={closedToken}>
   <form method="dialog">
     <h2 id="token-title">Pair {paired?.name}</h2>
+    {#if paired}
+      <PairingMatrix fingerprint={tls?.fingerprint} connected={pairedSeen} name={paired.name} />
+      <span role="status" class="pair-status" class:ok={pairedSeen}>
+        <span class="dot-live" class:off={!pairedSeen} aria-hidden="true"></span>
+        {pairedSeen ? `${paired.name} connected with its token. It’s paired.` : `Waiting for ${paired.name} to connect…`}
+      </span>
+    {/if}
     <p class="muted">Connect your matrix over USB and run this command in the firmware folder. Check that the certificate fingerprint matches the one below before accepting.</p>
     <pre class="chip" style="white-space: pre-wrap; word-break: break-all; margin: 0; padding: .75rem">python3 tools/configure.py --server https://{location.hostname}:{tls?.port}</pre>
     <div class="field">

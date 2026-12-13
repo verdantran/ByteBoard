@@ -68,7 +68,7 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 
 ## The firmware contract
 
-The matrix runs ByteBoard's hdk firmware (`../hdk`). Changing anything below needs a matching firmware change.
+The matrix runs ByteBoard's hdk firmware (`../byteboard-hdk`). Changing anything below needs a matching firmware change.
 
 - **Unpaired (legacy):** polls `/api/apps/execute` every ~10 s over HTTP. Besides the WebP body it reads
   `X-Brightness` (integer 0–100, a share of the panel's safe maximum; 0 is off), sent on every response including
