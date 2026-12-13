@@ -1,0 +1,510 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sync"
+	"time"
+)
+
+var (
+	errNoModules = errors.New("no apps available to run")
+	errNotFound  = errors.New("App not found.")
+)
+
+const previewTTL = time.Minute
+
+// Frame is the most recent image sent to the matrix.
+type Frame struct {
+	Module Module
+	Image  []byte
+	At     time.Time
+	Took   time.Duration
+}
+
+type cachedImage struct {
+	img []byte
+	at  time.Time
+}
+
+// Server rotates through the discovered modules, rendering one per request.
+type Server struct {
+	dir           string
+	renderer      Renderer
+	store         *Store  // nil: installing apps and saving config are unavailable
+	github        *GitHub // nil: installing from GitHub is unavailable
+	renderTimeout time.Duration
+
+	renderMu sync.Mutex // one rotation render at a time keeps the rotation in order
+
+	mu         sync.Mutex
+	modules    []Module
+	failed     []FailedModule
+	index      int
+	generation int // bumped on rescan, so a render that straddles one is discarded
+	current    *Frame
+	previews   map[string]cachedImage // module ID -> recent preview
+	repoPrev   map[string]cachedImage // commit/dir -> preview of an app not yet installed
+	manifests  map[string]manifestView
+	traits     map[string]appTraits
+	catalogs   map[string]*catalogBuild
+	schemas    map[string]json.RawMessage
+	trees      map[string]treeListing // repository listings per commit
+	routines   []Routine
+	playlists  Playlists
+	settings   Settings
+	now        func() time.Time
+
+	// Paired devices and the control channel (devices.go).
+	devices         []Device
+	deviceStatus    map[string]deviceStatus
+	state           DeviceState   // last published
+	stateChanged    chan struct{} // closed and replaced on every change
+	advance         int64
+	queued          *Frame // rendered by skip/show, for the device's next fetch
+	deviceAllowHTTP bool
+	tls             *TLSInfo // nil: HTTPS is off
+
+	previewSem chan struct{} // limits concurrent preview renders
+	installMu  sync.Mutex    // one install, update, upload or removal at a time
+
+	auth *Auth
+}
+
+type Option func(*Server)
+
+func WithStore(st *Store) Option               { return func(s *Server) { s.store = st } }
+func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.github = g } }
+func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
+func WithClock(now func() time.Time) Option    { return func(s *Server) { s.now = now } }
+func WithTLS(info TLSInfo) Option              { return func(s *Server) { s.tls = &info } }
+
+// WithDeviceAllowHTTP lets devices use plain HTTP, e.g. behind a reverse
+// proxy that terminates TLS. Without it device endpoints need HTTPS.
+func WithDeviceAllowHTTP(allow bool) Option { return func(s *Server) { s.deviceAllowHTTP = allow } }
+
+func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
+	s := &Server{
+		dir:        dir,
+		renderer:   r,
+		previews:   map[string]cachedImage{},
+		repoPrev:   map[string]cachedImage{},
+		schemas:    map[string]json.RawMessage{},
+		trees:      map[string]treeListing{},
+		manifests:  map[string]manifestView{},
+		traits:     map[string]appTraits{},
+		catalogs:   map[string]*catalogBuild{},
+		previewSem: make(chan struct{}, 2),
+		auth:       NewAuth(""),
+		settings:   defaultSettings(),
+		now:        time.Now,
+
+		deviceStatus: map[string]deviceStatus{},
+		stateChanged: make(chan struct{}),
+	}
+	for _, o := range opts {
+		o(s)
+	}
+	if s.store != nil {
+		if rs, err := s.store.Routines(); err != nil {
+			slog.Error("reading routines", "err", err)
+		} else {
+			s.routines = rs
+		}
+		if ps, err := s.store.Playlists(); err != nil {
+			slog.Error("reading playlists", "err", err)
+		} else {
+			s.playlists = ps
+		}
+		if st, err := s.store.Settings(); err != nil {
+			slog.Error("reading settings", "err", err)
+		} else {
+			s.settings = st
+		}
+		if ds, err := s.store.Devices(); err != nil {
+			slog.Error("reading devices", "err", err)
+		} else {
+			s.devices = ds
+		}
+	}
+	if err := s.Rescan(); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Server) roots() []ModuleRoot {
+	roots := []ModuleRoot{{Label: "local", Dir: s.dir, Source: "local"}}
+	if s.store != nil {
+		roots = append(roots, s.store.Roots()...)
+	}
+	return roots
+}
+
+// Rescan rediscovers modules and clears the failed list.
+func (s *Server) Rescan() error {
+	var overrides map[string]json.RawMessage
+	if s.store != nil {
+		var err error
+		if overrides, err = s.store.Overrides(); err != nil {
+			slog.Error("reading saved config", "err", err)
+		}
+	}
+	modules, err := FindModulesIn(s.roots(), overrides)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.modules = modules
+	s.failed = nil
+	s.index = 0
+	s.generation++
+	s.previews = map[string]cachedImage{}
+	s.schemas = map[string]json.RawMessage{}
+	slog.Info("star_modules scanned", "dir", s.dir, "modules", len(modules))
+	return nil
+}
+
+func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, error) {
+	start := time.Now()
+	img, err := s.renderer.Render(ctx, m)
+	return img, time.Since(start), err
+}
+
+// RenderNext renders the next module in the rotation. A module that fails is
+// moved to the failed list and the next one is tried, until one succeeds or
+// none are left.
+func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
+
+	for {
+		s.mu.Lock()
+		idx := s.nextEligibleLocked(0)
+		if idx < 0 {
+			s.mu.Unlock()
+			return Module{}, nil, errNoModules
+		}
+		m, gen := s.modules[idx], s.generation
+		s.mu.Unlock()
+
+		img, took, err := s.render(ctx, m)
+
+		// The caller went away: not the module's fault, so don't mark it failed.
+		if ctx.Err() != nil {
+			return Module{}, nil, ctx.Err()
+		}
+
+		s.mu.Lock()
+		if gen != s.generation {
+			// A rescan replaced the list mid-render; start over on the new one.
+			s.mu.Unlock()
+			continue
+		}
+		if err == nil {
+			s.index = (idx + 1) % len(s.modules)
+			s.setCurrent(m, img, took)
+			s.mu.Unlock()
+			return m, img, nil
+		}
+		s.failLocked(idx, m, err)
+		s.mu.Unlock()
+	}
+}
+
+// eligibleLocked says which apps the schedule lets play right now.
+// Caller holds s.mu.
+func (s *Server) eligibleLocked() (Plan, func(string) bool) {
+	plan := planAt(s.now(), s.routinesLocked(), s.settings)
+	exists := map[string]bool{}
+	for _, m := range s.modules {
+		exists[m.ID] = true
+	}
+	ok := plan.eligible(s.routinesLocked(), func(id string) bool { return exists[id] })
+	// A running routine decides; otherwise the chosen playlist narrows the
+	// rotation, if any of its apps can play.
+	for _, r := range plan.Active {
+		if slices.ContainsFunc(r.Apps, func(id string) bool { return exists[id] }) {
+			return plan, ok
+		}
+	}
+	if apps := s.playlistAppsLocked(); apps != nil {
+		in := map[string]bool{}
+		for _, id := range apps {
+			if exists[id] && ok(id) {
+				in[id] = true
+			}
+		}
+		if len(in) > 0 {
+			return plan, func(id string) bool { return in[id] }
+		}
+	}
+	return plan, ok
+}
+
+// nextEligibleLocked is the index of the skip-th app, counting from s.index,
+// that the schedule lets play now, or -1. Caller holds s.mu.
+func (s *Server) nextEligibleLocked(skip int) int {
+	if len(s.modules) == 0 {
+		return -1
+	}
+	if s.index >= len(s.modules) {
+		s.index = 0
+	}
+	_, ok := s.eligibleLocked()
+	for k := 0; k < len(s.modules); k++ {
+		i := (s.index + k) % len(s.modules)
+		if ok(s.modules[i].ID) {
+			if skip == 0 {
+				return i
+			}
+			skip--
+		}
+	}
+	return -1
+}
+
+// failLocked moves the module at idx to the failed list. s.index then points
+// at the module after it. Caller holds s.mu.
+func (s *Server) failLocked(idx int, m Module, err error) {
+	slog.Warn("module failed, removing from rotation", "module", m.ID, "err", err)
+	s.modules = append(s.modules[:idx:idx], s.modules[idx+1:]...)
+	s.failed = append(s.failed, FailedModule{Module: m, Error: err.Error(), Attempts: 1, NextRetry: s.now().Add(retryDelay(1))})
+	if idx < s.index {
+		s.index--
+	}
+}
+
+// retryDelay is how long to wait before trying a failed app again: 5
+// minutes, then 15, 45, about 2 hours, then every 6 hours. Most failures are
+// a service being down or a network blip, which pass.
+func retryDelay(attempts int) time.Duration {
+	d := 5 * time.Minute
+	for i := 1; i < attempts && d < maxRetryDelay; i++ {
+		d *= 3
+	}
+	return min(d, maxRetryDelay)
+}
+
+const maxRetryDelay = 6 * time.Hour
+
+// RetryFailed renders the failed apps that are due another try. One that
+// renders goes back into the rotation, at the end; one that fails waits
+// longer. It returns how many came back.
+func (s *Server) RetryFailed(ctx context.Context) int {
+	s.mu.Lock()
+	now, gen := s.now(), s.generation
+	var due []Module
+	for _, f := range s.failed {
+		if !now.Before(f.NextRetry) {
+			due = append(due, f.Module)
+		}
+	}
+	s.mu.Unlock()
+
+	back := 0
+	for _, m := range due {
+		select {
+		case s.previewSem <- struct{}{}: // shares the limit with previews
+		case <-ctx.Done():
+			return back
+		}
+		_, _, err := s.render(ctx, m)
+		<-s.previewSem
+		if ctx.Err() != nil {
+			return back
+		}
+		s.mu.Lock()
+		if gen != s.generation {
+			s.mu.Unlock()
+			return back // a rescan reset the lists
+		}
+		i := slices.IndexFunc(s.failed, func(f FailedModule) bool { return f.Module.ID == m.ID })
+		if i < 0 {
+			s.mu.Unlock()
+			continue // removed meanwhile
+		}
+		f := s.failed[i]
+		if err == nil {
+			s.failed = slices.Delete(s.failed, i, i+1)
+			s.modules = append(s.modules, f.Module) // its config may have changed meanwhile
+			back++
+			slog.Info("module works again, back in rotation", "module", m.ID, "attempts", f.Attempts)
+		} else {
+			f.Attempts++
+			f.Error = err.Error()
+			f.NextRetry = s.now().Add(retryDelay(f.Attempts))
+			s.failed[i] = f
+			slog.Info("module still failing", "module", m.ID, "attempts", f.Attempts, "next", f.NextRetry.Format(time.RFC3339))
+		}
+		s.mu.Unlock()
+	}
+	if back > 0 {
+		s.publish() // devices may be waiting with nothing to show
+	}
+	return back
+}
+
+// setCurrent records the frame now on the matrix. Caller holds s.mu.
+func (s *Server) setCurrent(m Module, img []byte, took time.Duration) {
+	s.current = &Frame{Module: m, Image: img, At: time.Now(), Took: took}
+	s.previews[m.ID] = cachedImage{img: img, at: time.Now()}
+}
+
+// Show renders one app now and makes it the current frame; the rotation
+// carries on from the app after it.
+func (s *Server) Show(ctx context.Context, id string) (Module, error) {
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
+
+	m, _, gen, ok := s.lookup(id)
+	if !ok {
+		return Module{}, errNotFound
+	}
+	img, took, err := s.render(ctx, m)
+	if ctx.Err() != nil {
+		return Module{}, ctx.Err()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.indexOf(id)
+	if gen != s.generation || idx < 0 {
+		return Module{}, errors.New("The app list changed while rendering. Please try again.")
+	}
+	if err != nil {
+		s.failLocked(idx, m, err)
+		return Module{}, err
+	}
+	s.index = (idx + 1) % len(s.modules)
+	s.setCurrent(m, img, took)
+	s.queued = s.current
+	return m, nil
+}
+
+func (s *Server) indexOf(id string) int {
+	for i, m := range s.modules {
+		if m.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+// lookup finds a module in the rotation or the failed list.
+func (s *Server) lookup(id string) (m Module, inRotation bool, gen int, ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if i := s.indexOf(id); i >= 0 {
+		return s.modules[i], true, s.generation, true
+	}
+	for _, f := range s.failed {
+		if f.Module.ID == id {
+			return f.Module, false, s.generation, true
+		}
+	}
+	return Module{}, false, s.generation, false
+}
+
+// Preview renders one app without touching the rotation. Results for the
+// saved config are cached briefly, since every dashboard tile asks for one.
+func (s *Server) Preview(ctx context.Context, m Module, useCache bool) ([]byte, error) {
+	if useCache {
+		s.mu.Lock()
+		c, ok := s.previews[m.ID]
+		s.mu.Unlock()
+		if ok && time.Since(c.at) < previewTTL {
+			return c.img, nil
+		}
+	}
+	select {
+	case s.previewSem <- struct{}{}:
+		defer func() { <-s.previewSem }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	img, _, err := s.render(ctx, m)
+	if err != nil {
+		return nil, err
+	}
+	if useCache {
+		s.mu.Lock()
+		s.previews[m.ID] = cachedImage{img: img, at: time.Now()}
+		s.mu.Unlock()
+	}
+	return img, nil
+}
+
+// Routes registers the API. Reads are open, so the display can poll without
+// credentials; anything that changes state needs auth. Non-browser clients
+// are unaffected by the cross-origin check, which only rejects state-changing
+// requests a browser sends from another site.
+func (s *Server) Routes(auth *Auth) http.Handler {
+	s.auth = auth
+	mux := http.NewServeMux()
+
+	// The matrix and anyone viewing.
+	mux.HandleFunc("GET /api/apps/execute", s.handleExecute)
+	mux.HandleFunc("GET /api/apps/current", s.handleCurrent)
+	mux.HandleFunc("GET /api/apps", s.handleApps)
+	mux.HandleFunc("GET /api/apps/failed", s.handleFailed)
+	mux.HandleFunc("GET /api/apps/preview", s.handlePreview)
+	mux.HandleFunc("GET /api/apps/schema", s.handleSchema)
+	mux.HandleFunc("GET /api/status", s.handleStatus)
+	mux.HandleFunc("GET /api/routines", s.handleRoutines)
+	mux.HandleFunc("GET /api/settings", s.handleSettings)
+
+	// Admin.
+	mux.HandleFunc("POST /api/apps/preview", auth.Require(s.handlePreviewWithConfig))
+	mux.HandleFunc("POST /api/apps/skip", auth.Require(s.handleSkip))
+	mux.HandleFunc("POST /api/apps/show", auth.Require(s.handleShow))
+	mux.HandleFunc("GET /api/apps/config", auth.Require(s.handleGetConfig))
+	mux.HandleFunc("PUT /api/apps/config", auth.Require(s.handlePutConfig))
+	mux.HandleFunc("DELETE /api/apps", auth.Require(s.handleRemove))
+	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
+	mux.HandleFunc("POST /api/routines", auth.Require(s.handleCreateRoutine))
+	mux.HandleFunc("GET /api/playlists", s.handlePlaylists)
+	mux.HandleFunc("POST /api/playlists", auth.Require(s.handleCreatePlaylist))
+	mux.HandleFunc("PUT /api/playlists/active", auth.Require(s.handleActivePlaylist))
+	mux.HandleFunc("PUT /api/playlists/{id}", auth.Require(s.handleUpdatePlaylist))
+	mux.HandleFunc("DELETE /api/playlists/{id}", auth.Require(s.handleDeletePlaylist))
+	mux.HandleFunc("POST /api/message", auth.Require(s.handleMessage))
+	mux.HandleFunc("PUT /api/routines/{id}", auth.Require(s.handleUpdateRoutine))
+	mux.HandleFunc("DELETE /api/routines/{id}", auth.Require(s.handleDeleteRoutine))
+	mux.HandleFunc("PUT /api/settings", auth.Require(s.handlePutSettings))
+	mux.HandleFunc("GET /api/sources", auth.Require(s.handleSources))
+	mux.HandleFunc("POST /api/sources/browse", auth.Require(s.handleBrowse))
+	mux.HandleFunc("DELETE /api/sources/saved", auth.Require(s.handleForgetRepo))
+	mux.HandleFunc("GET /api/sources/preview", auth.Require(s.handleRepoPreview))
+	mux.HandleFunc("GET /api/sources/manifest", auth.Require(s.handleRepoManifest))
+	mux.HandleFunc("GET /api/sources/traits", auth.Require(s.handleRepoTraits))
+	mux.HandleFunc("GET /api/sources/catalog", auth.Require(s.handleRepoCatalog))
+	mux.HandleFunc("POST /api/sources/install", auth.Require(s.handleInstall))
+	mux.HandleFunc("POST /api/sources/update", auth.Require(s.handleUpdate))
+	mux.HandleFunc("POST /api/uploads", auth.Require(s.handleUpload))
+	mux.HandleFunc("GET /api/devices", auth.Require(s.handleDevices))
+	mux.HandleFunc("POST /api/devices", auth.Require(s.handleAddDevice))
+	mux.HandleFunc("DELETE /api/devices/{id}", auth.Require(s.handleRemoveDevice))
+	mux.HandleFunc("GET /api/device/tls", auth.Require(s.handleDeviceTLS))
+
+	// Paired matrices: device token, and HTTPS unless DEVICE_ALLOW_HTTP.
+	mux.HandleFunc("GET /api/device/events", s.requireDevice(s.handleDeviceEvents))
+	mux.HandleFunc("GET /api/device/next", s.requireDevice(s.handleDeviceNext))
+
+	// Sign-in.
+	mux.HandleFunc("POST /api/login", auth.handleLogin)
+	mux.HandleFunc("POST /api/logout", auth.handleLogout)
+	mux.HandleFunc("GET /api/session", auth.handleSession)
+	return http.NewCrossOriginProtection().Handler(mux)
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Error("writing JSON response", "err", err)
+	}
+}

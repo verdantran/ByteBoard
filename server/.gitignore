@@ -1,0 +1,9 @@
+star_modules/*
+output/*
+/data/
+
+pixlet.*
+/matrix-api
+/ByteBoardAPI
+/public/
+web/node_modules/
