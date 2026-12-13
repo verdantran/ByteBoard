@@ -44,6 +44,12 @@ Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
 Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. When the picture is upside down the two buttons swap, so the top one still skips. Lying flat, the matrix keeps the way it last was.
 
+### Reactions
+
+The **React** page (`/react`, signed in) is made for a phone: a grid of tiles, each of which flashes something up on one paired matrix for a few seconds. A reaction interrupts whatever is playing at once, and when its time is up the matrix goes back to what it was playing. If you have more than one matrix, the page lets you choose which one to send to and remembers the choice.
+
+There are six built-in animations to start with (thumbs up, clap, heart, laugh, party, fire), and any installed app can be a reaction too. **Edit** on the page adds, removes, relabels and reorders tiles, and sets how long each one shows (1 to 30 seconds). The built-in animations are drawn by `tools/gen_reactions.py` and stored already rendered in `builtin/reactions/`, so they appear without waiting for pixlet.
+
 ### Buttons
 
 The matrix has two buttons next to its USB port. **Up** always skips to the next app. **Down** is assignable: under Settings → Devices → Options you choose what a short press and a long press do on each paired matrix.
@@ -108,6 +114,10 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
 | GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}` for device pairing |
 | GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
+| GET | `/api/reactions` | ✓ | `{"tiles": [{"id", "kind": "preset"\|"app", "preset", "app", "label", "seconds"}], "presets": [{"id", "name"}]}`: the reactions page's tiles and the built-in animations |
+| PUT | `/api/reactions` | ✓ | `{"tiles": [...]}` replaces the tiles (up to 48; 1 to 30 seconds each) |
+| POST | `/api/reactions/trigger` | ✓ | `{"tile": id, "device": id}` shows a reaction on one connected matrix, then puts back what it was playing. `409` if the matrix is offline |
+| GET | `/api/reactions/presets/{id}` | | A built-in animation as WebP |
 | PUT | `/api/devices/{id}/buttons` | ✓ | `{"short": {"action", "app", "playlist", "minutes"}, "long": {…}}` sets what the Down button does. Actions: `none`, `screen`, `wifi`, `timer`, `status`, `pause`, `back`, `favourite` (needs `app`), `playlist` (needs `playlist`), `nextPlaylist`, `name`, `brightness`, `night` |
 | PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"name", "ssid", "password"}` (printable ASCII; `name` is the up-to-10-character label shown beside the QR code, default "Guest WiFi") sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
 | PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |

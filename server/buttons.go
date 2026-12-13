@@ -157,6 +157,9 @@ func (s *Server) deviceEvent(id string, state DeviceState) deviceEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ev := deviceEvent{DeviceState: state, Wake: s.wake[id]}
+	// A reaction for this device alone starts and ends as a change in its
+	// own "advance".
+	ev.Advance += s.deviceAdvance[id]
 	if i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id }); i >= 0 {
 		ev.Buttons = s.devices[i].Buttons
 		ev.Orientation = orientationOf(s.devices[i])

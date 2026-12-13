@@ -289,7 +289,7 @@ func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request, d De
 
 func (s *Server) handleDeviceNext(w http.ResponseWriter, r *http.Request, d Device) {
 	s.setBrightnessHeader(w)
-	m, img, err := s.nextForDevice(r)
+	m, img, err := s.nextForDevice(r, d.ID)
 	switch {
 	case errors.Is(err, errNoModules):
 		w.WriteHeader(http.StatusNoContent)
@@ -306,15 +306,29 @@ func (s *Server) handleDeviceNext(w http.ResponseWriter, r *http.Request, d Devi
 
 // nextForDevice is the frame the dashboard queued (skip or show) if there
 // is one, otherwise the next app in the rotation.
-func (s *Server) nextForDevice(r *http.Request) (Module, []byte, error) {
+//
+// A reaction sent to this device comes before either, and when it ends the
+// device is handed back what it was playing (reactions.go).
+func (s *Server) nextForDevice(r *http.Request, device string) (Module, []byte, error) {
 	s.mu.Lock()
+	if f := s.reactionForLocked(device); f != nil {
+		s.mu.Unlock()
+		return f.Module, f.Image, nil
+	}
 	queued := s.queued
 	s.queued = nil
 	s.mu.Unlock()
+	m, img := Module{}, []byte(nil)
+	var err error
 	if queued != nil {
-		return queued.Module, queued.Image, nil
+		m, img = queued.Module, queued.Image
+	} else if m, img, err = s.RenderNext(r.Context()); err != nil {
+		return m, img, err
 	}
-	return s.RenderNext(r.Context())
+	s.mu.Lock()
+	s.lastServed[device] = &Frame{Module: m, Image: img, At: s.now()}
+	s.mu.Unlock()
+	return m, img, nil
 }
 
 // --- admin endpoints
@@ -411,6 +425,9 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	s.devices = next
 	delete(s.deviceStatus, id)
 	delete(s.pendingWifi, id)
+	delete(s.reacting, id)
+	delete(s.lastServed, id)
+	delete(s.deviceAdvance, id)
 	delete(s.wake, id)
 	delete(s.lastPress, id)
 	w.WriteHeader(http.StatusNoContent)

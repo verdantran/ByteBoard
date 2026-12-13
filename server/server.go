@@ -78,6 +78,12 @@ type Server struct {
 	lastPress   map[string]time.Time    // device ID -> its last button press
 	pendingWifi map[string]*pendingWifi // device ID -> a WiFi code waiting to be collected
 
+	// Reactions (reactions.go).
+	reacting      map[string]*activeReaction // device ID -> the reaction on its panel
+	reactionGen   int64
+	deviceAdvance map[string]int64  // device ID -> added to the "advance" it is sent
+	lastServed    map[string]*Frame // device ID -> the rotation's frame it last fetched
+
 	previewSem chan struct{} // limits concurrent preview renders
 	installMu  sync.Mutex    // one install, update, upload or removal at a time
 
@@ -112,11 +118,14 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		settings:   defaultSettings(),
 		now:        time.Now,
 
-		deviceStatus: map[string]deviceStatus{},
-		stateChanged: make(chan struct{}),
-		wake:         map[string]int64{},
-		lastPress:    map[string]time.Time{},
-		pendingWifi:  map[string]*pendingWifi{},
+		deviceStatus:  map[string]deviceStatus{},
+		stateChanged:  make(chan struct{}),
+		wake:          map[string]int64{},
+		lastPress:     map[string]time.Time{},
+		pendingWifi:   map[string]*pendingWifi{},
+		reacting:      map[string]*activeReaction{},
+		deviceAdvance: map[string]int64{},
+		lastServed:    map[string]*Frame{},
 	}
 	for _, o := range opts {
 		o(s)
@@ -520,6 +529,10 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("POST /api/devices", auth.Require(s.handleAddDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", auth.Require(s.handleRemoveDevice))
 	mux.HandleFunc("GET /api/device/tls", auth.Require(s.handleDeviceTLS))
+	mux.HandleFunc("GET /api/reactions", auth.Require(s.handleReactions))
+	mux.HandleFunc("PUT /api/reactions", auth.Require(s.handlePutReactions))
+	mux.HandleFunc("POST /api/reactions/trigger", auth.Require(s.handleTriggerReaction))
+	mux.HandleFunc("GET /api/reactions/presets/{id}", s.handleReactionPreset)
 	mux.HandleFunc("PUT /api/devices/{id}/buttons", auth.Require(s.handlePutButtons))
 	mux.HandleFunc("PUT /api/devices/{id}/orientation", auth.Require(s.handlePutOrientation))
 	mux.HandleFunc("POST /api/devices/{id}/wake", auth.Require(s.handleWake))
