@@ -1,4 +1,4 @@
-<!-- Modified by ByteBoard contributors, 2026: rewritten for the MatrixPortal S3 fork; pairing with a ByteBoard server; splash styles; pairing animation; now the firmware folder of the ByteBoard repository -->
+<!-- Modified by ByteBoard contributors, 2026: rewritten for the MatrixPortal S3 fork; pairing with a ByteBoard server; splash styles; pairing animation; now the firmware folder of the ByteBoard repository; power through USB-C -->
 # Hardware Development Kit (ByteBoard fork)
 [![Firmware](https://img.shields.io/github/actions/workflow/status/verdantran/ByteBoard/firmware.yaml?branch=main&style=flat-square)](https://github.com/verdantran/ByteBoard/actions/workflows/firmware.yaml)
 
@@ -15,9 +15,12 @@ This fork targets the [Adafruit MatrixPortal S3][3] driving a 64×32 HUB75 LED
 panel. It no longer supports Tidbyt devices: if you have a Tidbyt, use the
 upstream [tidbyt/hdk](https://github.com/tidbyt/hdk) instead.
 
-Power the panel from its own 5 V supply rather than through the board's USB
-port: a lit panel can draw more than USB provides, and the voltage drop can
-stop the board from being recognised over USB.
+Power the board and the panel through the board's USB-C port, with the panel's
+power lead on the board's screw terminals. Use a USB-C wall charger rated for
+3 A at 5 V rather than a computer's USB port: a lit panel can draw more than a
+computer's port provides, and the voltage drop can stop the board from being
+recognised over USB. If that happens while flashing, unplug the panel's power
+lead until you're done.
 
 ## Setup
 This project uses PlatformIO to build, flash, and monitor the firmware.
