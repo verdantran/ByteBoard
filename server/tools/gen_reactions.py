@@ -191,27 +191,90 @@ def r_thumbs(t):
     return layers
 
 
+def cone(tip_x, tip_y, length, half_width, angle):
+    """A party popper's cone: its tip at (tip_x, tip_y), opening along angle.
+    Returns (stripe A, stripe B, rim) shapes."""
+    c, s = math.cos(angle), math.sin(angle)
+
+    def uv(x, y):
+        dx, dy = x - tip_x, y - tip_y
+        return dx * c + dy * s, -dx * s + dy * c   # along the cone, across it
+
+    def body(x, y):
+        u, v = uv(x, y)
+        return 0 <= u <= length and abs(v) <= half_width * u / length
+
+    def stripe(x, y):
+        u, v = uv(x, y)
+        return body(x, y) and int((u + v * 0.9) / 3.2) % 2 == 0
+
+    def rim(x, y):
+        u, v = uv(x, y)
+        return ((u - length) / 1.6) ** 2 + (v / (half_width + 0.6)) ** 2 <= 1
+    return body, stripe, rim
+
+
 def r_party(t):
-    rnd = random.Random(7)
+    rnd = random.Random(11)
     colours = [(255, 80, 90), (255, 200, 40), (70, 200, 255), (120, 230, 110), (200, 120, 255), (255, 140, 40)]
+    angle = -0.62                      # the popper points up and to the right
+    # It goes off at the start of the loop: a kick back, then it settles.
+    kick = math.exp(-(t / 0.05) ** 2) if t < 0.3 else 0.0
+    tip_x, tip_y = 6 - 1.6 * kick, 30.5 + 1.2 * kick
+    length = 17
+    mouth_x = tip_x + math.cos(angle) * length
+    mouth_y = tip_y + math.sin(angle) * length
     layers = []
-    for i in range(46):
-        side = -1 if i % 2 else 1
-        x0 = 32 + side * 31
-        vx = -side * rnd.uniform(14, 44)
-        vy = -rnd.uniform(34, 62)
-        phase = rnd.random()
+
+    # Streamers uncurl out of it, then fade.
+    for k, (spread, reach, col) in enumerate([(-0.42, 34, colours[2]), (0.12, 46, colours[0]), (0.5, 38, colours[3])]):
+        grow = min(1.0, t / 0.35)
+        grow = 1 - (1 - grow) ** 3
+        fade = min(1.0, (1 - t) / 0.3)
+        a = angle + spread
+        c, s = math.cos(a), math.sin(a)
+        last = None
+        for n in range(15):
+            u = n / 14 * grow
+            along = reach * u
+            across = math.sin(u * 9 + k * 2 + t * 4) * 2.6 * u
+            x = mouth_x + c * along - s * across
+            y = mouth_y + s * along + c * across + 16 * (u * t) ** 2   # it sags as it goes
+            if last:
+                layers.append((capsule(last[0], last[1], x, y, 0.55), dim(col, fade)))
+            last = (x, y)
+
+    # Confetti bursts out of the mouth, tumbles and falls.
+    for i in range(54):
+        a = angle + rnd.uniform(-0.75, 0.75)
+        speed = rnd.uniform(40, 150)
+        delay = rnd.uniform(0.0, 0.1)
         spin = rnd.uniform(2, 5) * rnd.choice([-1, 1])
         col = rnd.choice(colours)
-        u = (t + phase) % 1          # this piece's own life
-        s = u * 1.9                  # seconds
-        x = x0 + vx * s * 0.62
-        y = 33 + vy * s + 0.5 * 46 * s * s
+        size = rnd.uniform(0.9, 1.5)
+        u = t - delay
+        if u <= 0:
+            continue
+        sec = u * 2.0                                   # the loop is two seconds
+        slow = (1 - math.exp(-2.6 * sec)) / 2.6         # the air takes their speed off
+        x = mouth_x + math.cos(a) * speed * slow
+        y = mouth_y + math.sin(a) * speed * slow + 11 * sec * sec
         if not (-3 < x < W + 3 and -3 < y < H + 3):
             continue
-        wide = 0.35 + 1.25 * abs(math.cos(u * TAU * spin))  # it tumbles
-        piece = moved(rbox(0, 0, wide, 1.2, 0.3), rot=u * TAU * spin * 0.5, dx=x, dy=y)
-        layers.append((piece, dim(col, min(1.0, (1 - u) * 4))))
+        wide = 0.3 + size * abs(math.cos(u * TAU * spin))   # it tumbles
+        piece = moved(rbox(0, 0, wide, size * 0.85, 0.3), rot=u * TAU * spin * 0.5, dx=x, dy=y)
+        layers.append((piece, dim(col, min(1.0, (1 - t) * 3.5))))
+
+    # The flash as it goes off.
+    if t < 0.12:
+        layers.append((sparkle(mouth_x + 1.5, mouth_y - 1.5, 2 + 60 * t), dim(WHITE, 1 - t / 0.12)))
+
+    body, stripe, rim = cone(tip_x, tip_y, length * (1 + 0.1 * kick), 6.6, angle)
+    layers += [
+        (body, (245, 180, 40)),
+        (stripe, (225, 70, 150)),
+        (rim, (120, 60, 20)),
+    ]
     return layers
 
 
@@ -244,34 +307,45 @@ def r_laugh(t):
     return layers
 
 
-def palm():
-    """An open hand seen side on, fingers up, centred on (0, 0)."""
+def mitt():
+    """An open hand, palm towards us, fingers up, centred on (0, 0)."""
     return [
-        (rbox(0, 0.5, 4.9, 8.6, 4.2), YELLOW_DARK),
-        (capsule(3.2, 3.5, 6.4, -1.4, 2.3), YELLOW_DARK),   # thumb
-        (rbox(0, 0.5, 4.2, 7.9, 3.8), YELLOW),
-        (capsule(3.2, 3.5, 6.4, -1.4, 1.6), YELLOW),
-        (capsule(-1.4, -6.5, -1.4, -1.5, 0.4), SKIN_LINE),
-        (capsule(1.3, -6.5, 1.3, -1.5, 0.4), SKIN_LINE),
+        (rbox(0, 9.6, 3.9, 2.6, 0.8), (70, 130, 235)),        # cuff
+        (capsule(3.6, 3.2, 7.0, -1.2, 2.3), YELLOW_DARK),     # thumb, edge
+        (rbox(0, 0, 5.0, 8.4, 4.0), YELLOW_DARK),             # palm and fingers, edge
+        (capsule(3.6, 3.2, 7.0, -1.2, 1.6), YELLOW),
+        (rbox(0, 0, 4.3, 7.7, 3.6), YELLOW),
+        (capsule(-1.5, -6.6, -1.5, -2.2, 0.4), SKIN_LINE),    # between the fingers
+        (capsule(0.9, -7.0, 0.9, -2.2, 0.4), SKIN_LINE),
+        (capsule(3.0, -6.0, 3.0, -2.6, 0.4), SKIN_LINE),
     ]
 
 
 def r_clap(t):
-    u = (t * 3) % 1                       # three claps a loop
-    apart = abs(math.cos(u * math.pi))    # 1 apart, 0 together
-    gap = 2.6 + 7.5 * apart
+    u = (t * 3) % 1                        # three claps a loop
+    # Apart, a quick swing together, a beat held, and apart again.
+    swing = (1 + math.cos(u * TAU)) / 2    # 1 apart, 0 together
+    apart = swing ** 1.6
+    hit = max(0.0, 1 - abs(u - 0.5) * 7)   # 1 at the moment they meet
+    tilt = -0.5                            # both hands lean the same way
+    c, s = math.cos(tilt), math.sin(tilt)
+    cx, cy = 31.5, 15.2 + hit * 0.8
+    gap = 1.9 + 8.2 * apart                # half the distance between them
+
     layers = []
-    # The burst when they meet.
-    hit = max(0.0, 1 - abs(u - 0.5) * 5)
+    # The burst when they meet, fanned round the fingertips.
     if hit > 0:
-        for a in (-2.2, -1.57, -0.94):
-            c, s = math.cos(a), math.sin(a)
-            r0, r1 = 11 + (1 - hit) * 3, 14.5 + (1 - hit) * 4
-            layers.append((capsule(32 + c * r0, 15 + s * r0, 32 + c * r1, 15 + s * r1, 0.7), dim(WHITE, hit)))
-    back = [(sh, (col[0] * 4 // 5, col[1] * 4 // 5, col[2] * 4 // 5)) for sh, col in palm()]
-    layers += group(back, rot=0.42, dx=32 + gap, dy=16.5)
-    mirrored = [(moved_x(sh), col) for sh, col in palm()]
-    layers += group(mirrored, rot=-0.42, dx=32 - gap, dy=16.5)
+        for a in (-2.5, -2.05, -1.6, -1.15, -0.7):
+            ca, sa = math.cos(a + tilt + 0.5), math.sin(a + tilt + 0.5)
+            r0, r1 = 12.5 + (1 - hit) * 2.5, 15.5 + (1 - hit) * 4
+            layers.append((capsule(cx + 3 + ca * r0, cy + sa * r0, cx + 3 + ca * r1, cy + sa * r1, 0.6), dim(WHITE, hit)))
+
+    # The far hand sits a little up and behind; the near one covers it as
+    # they come together, palms flat to each other the whole way.
+    squash = 1 - 0.08 * hit
+    far = [(moved_x(sh), dim(col, 0.78)) for sh, col in mitt()]
+    layers += group(far, scale=squash, rot=tilt, dx=cx + c * gap + 1.2, dy=cy + s * gap - 1.4)
+    layers += group(mitt(), scale=squash, rot=tilt, dx=cx - c * gap, dy=cy - s * gap + 0.6)
     return layers
 
 
