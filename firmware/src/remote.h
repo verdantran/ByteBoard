@@ -1,8 +1,10 @@
 // Modified by ByteBoard contributors, 2026: report the server's X-Brightness header
 // Modified by ByteBoard contributors, 2026: general requests with pinned certificates and device tokens; reusable connections
+// Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
 
 #pragma once
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -15,6 +17,7 @@ struct remote_request {
   // identity from remote_set_identity().
   const char* token;
   int timeout_ms;  // 0: 10 s
+  bool post;       // POST with an empty body instead of GET
   size_t max_len;  // largest body accepted; 0: 512 KB
 };
 
@@ -41,6 +44,14 @@ int remote_session_request(struct remote_session* s,
 
 // Firmware version and MAC address sent to a paired server.
 void remote_set_identity(const char* firmware, const char* mac);
+
+// What the device tells a paired server about itself on every request:
+// whether its screen is off ("off" or "on"), and which guest WiFi code it
+// holds (the id it was given with it, or "none"). Safe to call from any task.
+void remote_set_status(const char* screen, const char* wifi_code);
+
+// Milliseconds since any server last answered a request, or -1 if none has.
+long remote_ms_since_ok(void);
 
 // Retrieves url via HTTP GET. Caller is responsible for freeing buf
 // on success. If the response carried an X-Brightness header (0-100), it is

@@ -18,6 +18,8 @@
 #define CONFIG_CERT_MAX_LEN 2047    // PEM
 #define CONFIG_CERT_DER_MAX 1024
 #define CONFIG_SPLASH_MAX_LEN 15
+#define CONFIG_ACTION_MAX_LEN 15    // a button action's name
+#define CONFIG_GUEST_ID_MAX_LEN 16
 
 struct device_config {
   char ssid[CONFIG_SSID_MAX_LEN + 1];
@@ -55,6 +57,33 @@ int config_confirm_pairing(void);
 
 // The SHA-256 of a PEM certificate, as 32 bytes. Returns 0 on success.
 int config_cert_fingerprint(const char *pem, unsigned char out[32]);
+
+// What the assignable (down) button does. The server decides and the device
+// keeps the last copy, so actions the device carries out itself (screen,
+// wifi, status, timer) work with no network.
+struct button_config {
+  char short_press[CONFIG_ACTION_MAX_LEN + 1];  // "" = nothing
+  char long_press[CONFIG_ACTION_MAX_LEN + 1];
+  int short_minutes;  // for "timer"
+  int long_minutes;
+};
+
+// Loads the stored button actions (empty if none). Returns 0 on success.
+int config_load_buttons(struct button_config *b);
+int config_save_buttons(const struct button_config *b);
+
+// A WiFi network to show guests: not the one the device itself uses. It is
+// only ever stored here, on the device.
+struct guest_wifi {
+  char ssid[CONFIG_SSID_MAX_LEN + 1];          // "" = none stored
+  char password[CONFIG_PASSWORD_MAX_LEN + 1];  // "" = open network
+  char id[CONFIG_GUEST_ID_MAX_LEN + 1];        // given with it; reported to the server
+};
+
+// Loads the guest network (all empty if none). Returns 0 on success.
+int config_load_guest(struct guest_wifi *g);
+// Saves the guest network, or removes it if g->ssid is empty.
+int config_save_guest(const struct guest_wifi *g);
 
 // Starts a background task that accepts setup commands over the USB serial
 // port. Type "help" for the list of commands.

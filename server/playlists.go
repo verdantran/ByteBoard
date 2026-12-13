@@ -117,19 +117,30 @@ func (s *Server) savePlaylists(w http.ResponseWriter, change func(*Playlists) (i
 		http.Error(w, "Playlists require a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
 		return false
 	}
+	if status, msg := s.changePlaylists(change); status != 0 {
+		http.Error(w, msg, status)
+		return false
+	}
+	return true
+}
+
+// changePlaylists applies change and saves, for the dashboard and for a
+// device's button. It returns an HTTP status and message if it couldn't.
+func (s *Server) changePlaylists(change func(*Playlists) (int, string)) (int, string) {
+	if s.store == nil {
+		return http.StatusServiceUnavailable, "Playlists require a writable data folder (DATA_DIR)."
+	}
 	s.mu.Lock()
 	next := Playlists{Active: s.playlists.Active, Playlists: slices.Clone(s.playlists.Playlists)}
 	before := s.playlistAppsLocked()
 	if status, msg := change(&next); status != 0 {
 		s.mu.Unlock()
-		http.Error(w, msg, status)
-		return false
+		return status, msg
 	}
 	if err := s.store.SavePlaylists(next); err != nil {
 		s.mu.Unlock()
 		slog.Error("saving playlists", "err", err)
-		http.Error(w, "Couldn't save playlists.", http.StatusInternalServerError)
-		return false
+		return http.StatusInternalServerError, "Couldn't save playlists."
 	}
 	s.playlists = next
 	changed := !slices.Equal(before, s.playlistAppsLocked())
@@ -137,7 +148,7 @@ func (s *Server) savePlaylists(w http.ResponseWriter, change func(*Playlists) (i
 	if changed {
 		s.requestAdvance() // show something from the new selection now
 	}
-	return true
+	return 0, ""
 }
 
 // playlistAppsLocked is the active playlist's apps, or nil for all apps.

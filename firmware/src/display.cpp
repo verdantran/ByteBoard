@@ -1,5 +1,6 @@
 // Modified by ByteBoard contributors, 2024: remapped HUB75 pins and driver config for Adafruit MatrixPortal S3; added init logging
 // Modified by ByteBoard contributors, 2026: fade brightness changes; lock the panel between drawing and brightness; use panel size constants; 1% maps to the dimmest visible level
+// Modified by ByteBoard contributors, 2026: blank the panel from a button, keeping the brightness asked for
 
 #include "display.h"
 
@@ -34,6 +35,11 @@ static SemaphoreHandle_t _lock;
 static TaskHandle_t _fadeTask;
 static volatile int _target = DISPLAY_DEFAULT_BRIGHTNESS;  // 0-255 scale
 static int _level = DISPLAY_DEFAULT_BRIGHTNESS;
+// The level asked for by display_set_brightness, and whether the panel is
+// blanked meanwhile (display_set_blank). _target follows from the two.
+static volatile int _wanted = DISPLAY_DEFAULT_BRIGHTNESS;
+static volatile int _blank = 0;
+static volatile int _fadeMs = DISPLAY_FADE_MS;
 
 static void apply_brightness(int level) {
   xSemaphoreTake(_lock, portMAX_DELAY);
@@ -56,12 +62,13 @@ static void fade_loop(void *arg) {
     if (to == _level) continue;
     float p0 = perceived(_level), p1 = perceived(to);
     TickType_t start = xTaskGetTickCount();
-    const TickType_t span = pdMS_TO_TICKS(DISPLAY_FADE_MS);
+    TickType_t span = pdMS_TO_TICKS(_fadeMs);
     for (;;) {
       if (_target != to) {  // retargeted mid-fade: carry on from here
         to = _target;
         p0 = perceived(_level), p1 = perceived(to);
         start = xTaskGetTickCount();
+        span = pdMS_TO_TICKS(_fadeMs);
       }
       float t = (float)(xTaskGetTickCount() - start) / span;
       if (t >= 1) break;
@@ -87,9 +94,23 @@ void display_set_brightness(int pct) {
   int level = pct == 0 ? 0
                        : DISPLAY_MIN_BRIGHTNESS +
                              ((pct - 1) * (DISPLAY_MAX_BRIGHTNESS - DISPLAY_MIN_BRIGHTNESS) + 49) / 99;
-  if (level == _target) return;
-  ESP_LOGI(TAG, "brightness %d%% (level %d)", pct, level);
+  if (level == _wanted) return;
+  ESP_LOGI(TAG, "brightness %d%% (level %d)%s", pct, level,
+           _blank ? ", applies when the panel is back on" : "");
+  _wanted = level;
+  if (_blank) return;
+  _fadeMs = DISPLAY_FADE_MS;
   _target = level;
+  if (_fadeTask) xTaskNotifyGive(_fadeTask);
+}
+
+void display_set_blank(int blank) {
+  blank = blank ? 1 : 0;
+  if (blank == _blank) return;
+  ESP_LOGI(TAG, "panel %s", blank ? "off" : "on");
+  _blank = blank;
+  _fadeMs = DISPLAY_BLANK_FADE_MS;
+  _target = blank ? 0 : _wanted;
   if (_fadeTask) xTaskNotifyGive(_fadeTask);
 }
 

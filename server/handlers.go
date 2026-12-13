@@ -142,7 +142,9 @@ type statusView struct {
 	CanInstall      bool         `json:"canInstall"`
 	CanSaveConfig   bool         `json:"canSaveConfig"`
 	Schedule        scheduleView `json:"schedule"`
-	Auth            struct {
+	// Paused: a button is holding the rotation on the current app.
+	Paused bool `json:"paused"`
+	Auth   struct {
 		Enabled       bool `json:"enabled"`
 		Authenticated bool `json:"authenticated"`
 	} `json:"auth"`
@@ -173,6 +175,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	st.Schedule = s.scheduleLocked()
+	st.Paused = s.paused
 	s.mu.Unlock()
 	writeJSON(w, st)
 }
@@ -322,7 +325,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
-	m, _, err := s.RenderNext(r.Context())
+	m, _, err := s.renderNextNow(r.Context())
 	if err == nil {
 		// Paired devices fetch this frame straight away.
 		s.mu.Lock()

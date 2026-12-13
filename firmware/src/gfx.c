@@ -4,6 +4,7 @@
 // Modified by ByteBoard contributors, 2026: playback options from the server, readiness for the next image, show-now
 // Modified by ByteBoard contributors, 2026: splash styles and a padlock finale; log late frames
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash on the first start after pairing
+// Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
@@ -36,6 +37,7 @@ static const char *TAG = "gfx";
 
 #define GFX_SPLASH_FRAME_MS 33      // ~30 fps
 #define GFX_TRANSITION_FRAME_MS 20  // ~50 fps
+#define GFX_OVERLAY_FRAME_MS 50     // 20 fps
 
 #define W DISPLAY_WIDTH
 #define H DISPLAY_HEIGHT
@@ -81,6 +83,12 @@ static volatile bool s_demo_pending = false;
 
 // What's on the panel, for gfx_ready_for_next. Guarded by s_play_lock.
 static portMUX_TYPE s_play_lock = portMUX_INITIALIZER_UNLOCKED;
+
+// The overlay (gfx_overlay_show), if any. s_overlay is read without the lock
+// to notice one quickly; the rest is read with it.
+static gfx_overlay_fn volatile s_overlay = NULL;
+static TickType_t s_overlay_start = 0;
+static uint32_t s_overlay_ms = 0;
 static int s_play_counter = 0;
 static int s_play_loops = 0;
 static TickType_t s_play_started = 0;
@@ -217,6 +225,41 @@ static void play_demo(void) {
     }
     show(s_frame);
     xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_SPLASH_FRAME_MS));
+  }
+}
+
+void gfx_overlay_show(gfx_overlay_fn draw, uint32_t duration_ms) {
+  portENTER_CRITICAL(&s_play_lock);
+  s_overlay_start = xTaskGetTickCount();
+  s_overlay_ms = duration_ms;
+  s_overlay = draw;
+  portEXIT_CRITICAL(&s_play_lock);
+}
+
+void gfx_overlay_clear(gfx_overlay_fn draw) {
+  portENTER_CRITICAL(&s_play_lock);
+  if (draw == NULL || s_overlay == draw) s_overlay = NULL;
+  portEXIT_CRITICAL(&s_play_lock);
+}
+
+gfx_overlay_fn gfx_overlay_current(void) { return s_overlay; }
+
+// Draws the overlay until it ends or is taken down.
+static void play_overlay(void) {
+  TickType_t tick = xTaskGetTickCount();
+  for (;;) {
+    portENTER_CRITICAL(&s_play_lock);
+    gfx_overlay_fn draw = s_overlay;
+    uint32_t ms = (xTaskGetTickCount() - s_overlay_start) * portTICK_PERIOD_MS;
+    if (draw != NULL && ms >= s_overlay_ms) {
+      s_overlay = draw = NULL;  // it has had its time
+    }
+    portEXIT_CRITICAL(&s_play_lock);
+    if (draw == NULL) return;
+    memset(s_frame, 0, EFFECTS_FRAME_BYTES);
+    draw(s_frame, ms);
+    show(s_frame);
+    xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_OVERLAY_FRAME_MS));
   }
 }
 
@@ -396,7 +439,8 @@ static int play_webp(const uint8_t *buf, size_t len,
   for (int j = 0; j < animation.frame_count; j++) {
     // Don't check right after switching: the new image's first frame comes
     // in through the transition.
-    if (s_demo_pending || (!(j == 0 && transition) && may_switch(pb))) {
+    if (s_demo_pending || s_overlay != NULL ||
+        (!(j == 0 && transition) && may_switch(pb))) {
       WebPAnimDecoderDelete(decoder);
       return 0;
     }
@@ -497,6 +541,12 @@ static void gfx_loop(void *arg) {
 
     if (s_demo_pending) {
       play_demo();
+      transition = true;  // back into the image
+      continue;
+    }
+
+    if (s_overlay != NULL) {
+      play_overlay();
       transition = true;  // back into the image
       continue;
     }

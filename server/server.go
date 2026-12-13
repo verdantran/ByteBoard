@@ -69,6 +69,15 @@ type Server struct {
 	deviceAllowHTTP bool
 	tls             *TLSInfo // nil: HTTPS is off
 
+	// Buttons (buttons.go).
+	paused      bool                    // the rotation is held on the current app
+	previous    string                  // the app shown before the current one
+	override    *brightnessOverride     // a brightness chosen from a button
+	deviceRev   int64                   // bumped when one device's own state changes
+	wake        map[string]int64        // device ID -> times the dashboard woke its panel
+	lastPress   map[string]time.Time    // device ID -> its last button press
+	pendingWifi map[string]*pendingWifi // device ID -> a WiFi code waiting to be collected
+
 	previewSem chan struct{} // limits concurrent preview renders
 	installMu  sync.Mutex    // one install, update, upload or removal at a time
 
@@ -105,6 +114,9 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 
 		deviceStatus: map[string]deviceStatus{},
 		stateChanged: make(chan struct{}),
+		wake:         map[string]int64{},
+		lastPress:    map[string]time.Time{},
+		pendingWifi:  map[string]*pendingWifi{},
 	}
 	for _, o := range opts {
 		o(s)
@@ -179,7 +191,22 @@ func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, e
 // RenderNext renders the next module in the rotation. A module that fails is
 // moved to the failed list and the next one is tried, until one succeeds or
 // none are left.
+//
+// While playback is paused from a button, it returns the current frame again
+// instead of moving on.
 func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
+	s.mu.Lock()
+	if cur := s.current; s.paused && cur != nil {
+		s.mu.Unlock()
+		return cur.Module, cur.Image, nil
+	}
+	s.mu.Unlock()
+	return s.renderNextNow(ctx)
+}
+
+// renderNextNow moves on to the next app whether or not playback is paused:
+// a skip still works, and the pause then holds the app skipped to.
+func (s *Server) renderNextNow(ctx context.Context) (Module, []byte, error) {
 	s.renderMu.Lock()
 	defer s.renderMu.Unlock()
 
@@ -220,7 +247,7 @@ func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 // eligibleLocked says which apps the schedule lets play right now.
 // Caller holds s.mu.
 func (s *Server) eligibleLocked() (Plan, func(string) bool) {
-	plan := planAt(s.now(), s.routinesLocked(), s.settings)
+	plan := s.planLocked()
 	exists := map[string]bool{}
 	for _, m := range s.modules {
 		exists[m.ID] = true
@@ -352,6 +379,9 @@ func (s *Server) RetryFailed(ctx context.Context) int {
 
 // setCurrent records the frame now on the matrix. Caller holds s.mu.
 func (s *Server) setCurrent(m Module, img []byte, took time.Duration) {
+	if s.current != nil && s.current.Module.ID != m.ID {
+		s.previous = s.current.Module.ID
+	}
 	s.current = &Frame{Module: m, Image: img, At: time.Now(), Took: took}
 	s.previews[m.ID] = cachedImage{img: img, at: time.Now()}
 }
@@ -490,10 +520,18 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("POST /api/devices", auth.Require(s.handleAddDevice))
 	mux.HandleFunc("DELETE /api/devices/{id}", auth.Require(s.handleRemoveDevice))
 	mux.HandleFunc("GET /api/device/tls", auth.Require(s.handleDeviceTLS))
+	mux.HandleFunc("PUT /api/devices/{id}/buttons", auth.Require(s.handlePutButtons))
+	mux.HandleFunc("POST /api/devices/{id}/wake", auth.Require(s.handleWake))
+	mux.HandleFunc("PUT /api/devices/{id}/wifi-code", auth.Require(s.handlePutWifiCode))
+	mux.HandleFunc("DELETE /api/devices/{id}/wifi-code", auth.Require(s.handleDeleteWifiCode))
+	mux.HandleFunc("PUT /api/playback", auth.Require(s.handlePlayback))
+	mux.HandleFunc("DELETE /api/brightness/override", auth.Require(s.handleClearOverride))
 
 	// Paired matrices: device token, and HTTPS unless DEVICE_ALLOW_HTTP.
 	mux.HandleFunc("GET /api/device/events", s.requireDevice(s.handleDeviceEvents))
 	mux.HandleFunc("GET /api/device/next", s.requireDevice(s.handleDeviceNext))
+	mux.HandleFunc("POST /api/device/button", s.requireDevice(s.handleDeviceButton))
+	mux.HandleFunc("GET /api/device/wifi-code", s.requireDevice(s.handleDeviceWifiCode))
 
 	// Sign-in.
 	mux.HandleFunc("POST /api/login", auth.handleLogin)

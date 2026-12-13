@@ -218,6 +218,9 @@ type Plan struct {
 	// Source says where Brightness came from: "default", "quiet" or the
 	// name of the routine that set it.
 	Source string
+	// Override is set when a button's choice replaced the schedule's
+	// brightness: "button" or "night".
+	Override string
 }
 
 func planAt(now time.Time, routines []Routine, st Settings) Plan {

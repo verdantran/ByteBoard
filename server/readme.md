@@ -40,6 +40,27 @@ A paired matrix holds open a request to `/api/device/events`. Whenever you chang
 
 Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
+### Buttons
+
+The matrix has two buttons next to its USB port. **Up** always skips to the next app. **Down** is assignable: under Settings → Devices → Buttons you choose what a short press and a long press do on each paired matrix.
+
+| Action | What it does |
+| --- | --- |
+| Turn the screen off or on | Blanks the panel until any button is pressed (or it's turned on from the dashboard, or power-cycled) |
+| Show the guest WiFi code | Shows a network name and password for 30 seconds |
+| Start or cancel a timer | Counts down the minutes you set, then flashes |
+| Show the matrix's status | Its address, WiFi signal, server connection and firmware version |
+| Pause or resume | Holds the rotation on the current app |
+| Go back | Shows the app before the current one |
+| Show an app | Jumps to an app you choose |
+| Start or stop a playlist / next playlist | Switches what's playing |
+| Show the current app's name | Names what's on the panel |
+| Step brightness / night mode | Changes brightness until your schedule next changes it; saved settings aren't touched |
+
+The first four are carried out by the matrix itself and work when the server can't be reached. For the rest the matrix reports the press and the server acts on it; if the server doesn't answer, the panel says so and the press is dropped rather than replayed later. Only paired matrices have an assignable button. An unpaired matrix's Up button fetches the next app.
+
+**The guest WiFi code** is set in the same dialog. It goes from your browser through the server straight to the matrix, which is the only place it's stored: the server holds it in memory for a few seconds while the matrix collects it, never writes it to disk or logs, and can't show it again. The matrix must be online, and the dashboard must be open over HTTPS (or on the server's own machine). Anyone who can press the button can read the code off the panel, so use a guest network rather than your main WiFi password.
+
 ## Endpoints
 
 Reads are open, so the matrix can poll without credentials. Endpoints that change state need the admin password.
@@ -83,6 +104,13 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
 | GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}` for device pairing |
 | GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
+| PUT | `/api/devices/{id}/buttons` | ✓ | `{"short": {"action", "app", "playlist", "minutes"}, "long": {…}}` sets what the Down button does. Actions: `none`, `screen`, `wifi`, `timer`, `status`, `pause`, `back`, `favourite` (needs `app`), `playlist` (needs `playlist`), `nextPlaylist`, `name`, `brightness`, `night` |
+| PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"ssid", "password"}` (printable ASCII) sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
+| POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
+| PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds or resumes the rotation |
+| DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
+| POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"title", "text", "ms"}` for the panel to show. `did=` marks a press the matrix handled itself |
+| GET | `/api/device/wifi-code` | device | Hands over a waiting guest WiFi code once: `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none |
 | GET | `/api/device/next` | device | Returns the next image (like `/api/apps/execute`), or a frame queued by skip, show, or message |
 | GET | `/api/sources/catalog?repo=&commit=` | ✓ | Manifest text and auto-categorised tags for every app at a commit. Built once per commit (~15 s for ~900 apps) and cached in `data/catalogs/`. |
 | DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (installed apps remain) |

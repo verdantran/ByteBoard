@@ -10,6 +10,7 @@
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
   import PairingMatrix from '../components/PairingMatrix.svelte';
+  import DeviceButtons from '../components/DeviceButtons.svelte';
 
   let status = $state(null);
   let ready = $state(false);
@@ -29,6 +30,7 @@
   let pairedSeen = $state(false); // that device has made its first request with its token
   let pairWatch = 0;
   let tokenDlg, tokenInput, pairInput = $state();
+  let buttonsDlg;
 
   const label = (pct) => (pct === 0 ? 'Off' : pct + '%');
   const dirty = $derived(!!v && JSON.stringify(v) !== JSON.stringify(saved));
@@ -37,7 +39,8 @@
   const state = $derived.by(() => {
     const s = status?.schedule;
     if (!s) return '';
-    const where = s.source === 'default' ? 'normal brightness' : s.source === 'quiet' ? 'quiet hours' : `${s.source} schedule`;
+    const where = s.override === 'night' ? 'night mode, from the matrix button' : s.override ? 'set from the matrix button'
+      : s.source === 'default' ? 'normal brightness' : s.source === 'quiet' ? 'quiet hours' : `${s.source} schedule`;
     return s.brightness === 0 ? `Display is off (${where}).` : `Display is at ${s.brightness}% (${where}).`;
   });
 
@@ -58,8 +61,28 @@
   }
 
   const deviceState = (d) => (!d.lastSeen ? 'Not connected yet'
-    : d.online ? (d.inSync ? 'Online · up to date' : 'Online · updating')
+    : d.online ? (d.screenOff ? 'Online · screen off' : d.inSync ? 'Online · up to date' : 'Online · updating')
     : 'Offline · last seen ' + fmtAgo(d.lastSeen));
+
+  async function wakeDevice(d) {
+    try {
+      await api(`/api/devices/${encodeURIComponent(d.id)}/wake`, { method: 'POST' });
+      toast(`Turning ${d.name}’s screen on`);
+      setTimeout(loadDevices, 1500);
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+  }
+
+  // Back to what the schedule says, after a button changed the brightness.
+  async function clearOverride() {
+    try {
+      await api('/api/brightness/override', { method: 'DELETE' });
+      status = await api('/api/status');
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+  }
   const deviceMeta = (d) => [d.address, d.firmware && 'firmware ' + d.firmware, d.mac].filter(Boolean).join(' · ');
 
   onMount(() => {
@@ -277,6 +300,7 @@
         <span class="muted" style="font-size: .8125rem">{zone === 'Local' || zone === 'UTC' ? `${zone} time zone` : zone}</span>
       </div>
       <span class="muted" style="font-size: .875rem">{state}</span>
+      {#if status.schedule.override}<button class="btn small" type="button" style="align-self: flex-start" onclick={clearOverride}>Back to the schedule</button>{/if}
       <span class="hint" style="font-size: .75rem">Schedules and quiet hours use the server’s time zone. Set <span class="mono">TZ</span> (e.g. <span class="mono">TZ=Europe/London</span>) if this doesn’t match your local time.</span>
     </div>
     <div style="display: flex; gap: .5rem">
@@ -309,7 +333,11 @@
             {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
           </span>
         </span>
-        <button class="btn small danger" type="button" style="flex: none" onclick={() => removeDevice(d)}>Remove</button>
+        <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
+          {#if d.online && d.screenOff}<button class="btn small" type="button" onclick={() => wakeDevice(d)}>Turn screen on</button>{/if}
+          <button class="btn small" type="button" onclick={() => buttonsDlg.open(d)}>Buttons</button>
+          <button class="btn small danger" type="button" onclick={() => removeDevice(d)}>Remove</button>
+        </span>
       </div>
     {:else}
       {#if devices}<span class="muted" style="font-size: 14px">No paired devices yet. Unpaired matrices can still connect over plain HTTP.</span>{/if}
@@ -357,3 +385,5 @@
     </div>
   </form>
 </dialog>
+
+<DeviceButtons bind:this={buttonsDlg} onsaved={loadDevices} />

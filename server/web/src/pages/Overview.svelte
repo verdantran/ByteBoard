@@ -81,6 +81,7 @@
   const kicker = $derived.by(() => {
     if (!online) return 'No connection';
     if (!cur) return 'Idle';
+    if (status?.paused) return 'Paused · from the matrix button';
     const on = running.map((x) => x.name).join(' + ');
     return on ? `Now showing · ${on}` : activePlaylist ? `Now showing · ${activePlaylist.name}` : 'Now showing';
   });
@@ -93,7 +94,8 @@
   const brightText = $derived.by(() => {
     const s = status?.schedule;
     if (!s) return '';
-    const where = s.source === 'default' ? '' : s.source === 'quiet' ? ' · quiet hours' : ' · ' + s.source;
+    const where = s.override === 'night' ? ' · night mode' : s.override ? ' · set from button'
+      : s.source === 'default' ? '' : s.source === 'quiet' ? ' · quiet hours' : ' · ' + s.source;
     return (s.brightness === 0 ? 'Display off' : s.brightness + '%') + where;
   });
 
@@ -177,6 +179,16 @@
   });
 
   const adminOrLogin = (fn) => (admin ? fn() : navigate(loginURL()));
+
+  // Carry on after a button on the matrix paused the rotation.
+  const resume = () => adminOrLogin(async () => {
+    try {
+      await api('/api/playback', { method: 'PUT', json: { paused: false } });
+      await refresh();
+    } catch (e) {
+      toast(e.message, { bad: true });
+    }
+  });
 
   const skip = () => adminOrLogin(async () => {
     skipping = true;
@@ -368,6 +380,7 @@
       {/if}
       <a class="btn" href="/add" data-nav="install">{@html icons.plus}<span class="label">Add apps</span></a>
       {#if auth?.enabled}
+        {#if status?.paused}<button class="btn" type="button" title="The rotation was paused from the matrix’s button" onclick={resume}><span class="label">Resume</span></button>{/if}
         <button class="btn primary" class:busy={skipping} type="button" disabled={skipping} title="Move the matrix to the next app right now" onclick={skip}>{@html icons.skip}<span class="label">Skip to next</span></button>
       {/if}
     </div>

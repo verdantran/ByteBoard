@@ -8,6 +8,10 @@
 //  - fetch (the caller of device_run): asks /api/device/next for an image
 //    whenever the one on the panel has had its turn, or at once when the
 //    server says so.
+//
+// The state from the events channel also carries what this device's
+// assignable button does, a request to turn the panel back on, and word that
+// a guest WiFi code is waiting to be collected (/api/device/wifi-code).
 
 #include "device.h"
 
@@ -22,6 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "actions.h"
 #include "display.h"
 #include "effects.h"
 #include "gfx.h"
@@ -105,6 +110,77 @@ static void apply_splash(const char *name, bool preview) {
 // Set from the events task, read by the fetch loop.
 static volatile int s_dwell_ms = DEFAULT_DWELL_MS;
 
+// The last "wake" counter seen; a change means turn the panel back on.
+static double s_wake;
+static bool s_have_wake;
+
+static void json_action(const cJSON *buttons, const char *key, char *out,
+                        size_t size, int *minutes) {
+  out[0] = '\0';
+  *minutes = 0;
+  const cJSON *b = cJSON_GetObjectItemCaseSensitive(buttons, key);
+  if (!cJSON_IsObject(b)) return;
+  const cJSON *a = cJSON_GetObjectItemCaseSensitive(b, "action");
+  if (cJSON_IsString(a) && strcmp(a->valuestring, "none") != 0) {
+    snprintf(out, size, "%s", a->valuestring);
+  }
+  const cJSON *m = cJSON_GetObjectItemCaseSensitive(b, "minutes");
+  if (cJSON_IsNumber(m)) *minutes = (int)m->valuedouble;
+}
+
+// Collects a guest WiFi code the dashboard has just sent for this device
+// and stores it. The server hands it over once and keeps no copy.
+static void collect_wifi_code(void) {
+  static char url[CONFIG_SERVER_MAX_LEN + 32];
+  snprintf(url, sizeof(url), "%s/api/device/wifi-code", s_cfg->server);
+  struct remote_request req = {
+      .url = url,
+      .cert_pem = s_cfg->cert,
+      .token = s_cfg->token,
+      .max_len = 1024,
+  };
+  struct remote_response resp;
+  if (remote_request(&req, &resp) || resp.status != 200 || resp.body == NULL) {
+    ESP_LOGW(TAG, "Could not collect the WiFi code (HTTP %d)", resp.status);
+    free(resp.body);
+    return;
+  }
+  cJSON *root = cJSON_ParseWithLength((const char *)resp.body, resp.len);
+  memset(resp.body, 0, resp.len);  // it held the password
+  free(resp.body);
+  if (root == NULL) {
+    ESP_LOGE(TAG, "The WiFi code wasn't valid JSON");
+    return;
+  }
+  static struct guest_wifi guest;
+  memset(&guest, 0, sizeof(guest));
+  const cJSON *id = cJSON_GetObjectItemCaseSensitive(root, "id");
+  const cJSON *ssid = cJSON_GetObjectItemCaseSensitive(root, "ssid");
+  const cJSON *password = cJSON_GetObjectItemCaseSensitive(root, "password");
+  bool clear = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "clear"));
+  bool ok = clear;
+  if (!clear && cJSON_IsString(id) && cJSON_IsString(ssid) &&
+      cJSON_IsString(password) && ssid->valuestring[0] != '\0' &&
+      strlen(ssid->valuestring) <= CONFIG_SSID_MAX_LEN &&
+      strlen(password->valuestring) < CONFIG_PASSWORD_MAX_LEN &&
+      strlen(id->valuestring) <= CONFIG_GUEST_ID_MAX_LEN) {
+    snprintf(guest.id, sizeof(guest.id), "%s", id->valuestring);
+    snprintf(guest.ssid, sizeof(guest.ssid), "%s", ssid->valuestring);
+    snprintf(guest.password, sizeof(guest.password), "%s", password->valuestring);
+    ok = true;
+  }
+  cJSON_Delete(root);
+  if (!ok) {
+    ESP_LOGE(TAG, "The WiFi code from the server was incomplete");
+  } else if (config_save_guest(&guest)) {
+    ESP_LOGE(TAG, "Could not save the WiFi code");
+  } else {
+    ESP_LOGI(TAG, "Guest WiFi code %s", clear ? "removed" : "saved");
+    actions_guest_changed(!clear);
+  }
+  memset(&guest, 0, sizeof(guest));
+}
+
 static int transition_from_name(const char *name) {
   if (name == NULL || strcmp(name, "random") == 0) return GFX_TRANSITION_RANDOM;
   if (strcmp(name, "none") == 0) return GFX_TRANSITION_NONE;
@@ -170,6 +246,26 @@ static int apply_state(const char *body, size_t len, double *version,
     }
   }
 
+  const cJSON *buttons = cJSON_GetObjectItemCaseSensitive(root, "buttons");
+  if (cJSON_IsObject(buttons)) {
+    struct button_config b;
+    memset(&b, 0, sizeof(b));  // also the padding: copies are compared whole
+    json_action(buttons, "short", b.short_press, sizeof(b.short_press), &b.short_minutes);
+    json_action(buttons, "long", b.long_press, sizeof(b.long_press), &b.long_minutes);
+    actions_set_buttons(&b);
+  }
+
+  // A change in "wake" means the dashboard turned the panel back on.
+  const cJSON *w = cJSON_GetObjectItemCaseSensitive(root, "wake");
+  if (cJSON_IsNumber(w)) {
+    if (s_have_wake && w->valuedouble != s_wake) actions_wake();
+    s_wake = w->valuedouble;
+    s_have_wake = true;
+  }
+
+  const cJSON *code = cJSON_GetObjectItemCaseSensitive(root, "wifiCode");
+  bool collect = cJSON_IsString(code) && strcmp(code->valuestring, "pending") == 0;
+
   // A change in "advance" means fetch the next image now. The first value
   // seen is just a baseline.
   const cJSON *a = cJSON_GetObjectItemCaseSensitive(root, "advance");
@@ -182,6 +278,7 @@ static int apply_state(const char *body, size_t len, double *version,
     *have_advance = true;
   }
   cJSON_Delete(root);
+  if (collect) collect_wifi_code();
   return 0;
 }
 
