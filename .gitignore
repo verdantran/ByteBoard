@@ -1,4 +1,6 @@
 __pycache__/
+# Only the finished case is kept; test pieces are generated when needed.
 *.stl
+!enclosure/byteboard_enclosure.stl
 .vscode/
 .DS_Store

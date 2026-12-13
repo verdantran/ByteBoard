@@ -6,8 +6,9 @@ One repository for a 64×32 LED matrix display. Read the CLAUDE.md in the folder
   between server and firmware.
 - `firmware/`: firmware for the Adafruit MatrixPortal S3, a fork of tidbyt/hdk. Rules in `firmware/CLAUDE.md`;
   most files there came from upstream and need a modification notice when changed.
-- `enclosure/`: `enclosure.py` generates the case's STL files (needs `numpy` and `manifold3d`). STL files are
-  not kept in git.
+- `enclosure/`: `enclosure.py` generates the case's STL files (needs `numpy` and `manifold3d`). The finished case,
+  `byteboard_enclosure.stl`, is kept in git: regenerate and commit it whenever the script changes. Other STL files
+  (test pieces) are not kept.
 - `docs/`: contributing, support, security and code of conduct, for the whole repository.
 - `.github/workflows/firmware.yaml`: builds the firmware when `firmware/` changes.
 
