@@ -12,8 +12,8 @@
 #include <string.h>
 
 #include "buttons.h"
+#include "card.h"
 #include "display.h"
-#include "font.h"
 #include "gfx.h"
 #include "remote.h"
 #include "version.h"
@@ -37,13 +37,6 @@ static const char *TAG = "actions";
 #define TIMER_DEFAULT_MIN 5
 #define TIMER_MAX_MIN 180
 
-#define COLS (DISPLAY_WIDTH / FONT_ADVANCE)  // 10 characters to a row
-#define ROWS (DISPLAY_HEIGHT / FONT_LINE)    // 4 rows
-
-// Text colours: off-white for what's being said, amber for what it is.
-#define TEXT 235, 235, 240
-#define ACCENT 255, 176, 32
-
 static const struct device_config *s_cfg;
 static QueueHandle_t s_queue;
 static struct remote_session *s_session;
@@ -60,18 +53,12 @@ static volatile int s_guest_note;  // 1: a code was just saved, 2: removed
 // --- what the overlays draw. Filled in by our task before the overlay is
 // shown, and only read by the graphics task after that.
 
-#define PAGE_TEXT_MAX ((ROWS - 1) * COLS)  // three rows under a title
-#define PAGES_MAX 5
+#define PAGES_MAX 6
 
-struct page {
-  char title[COLS + 1];
-  char text[PAGE_TEXT_MAX + 1];
-  bool wrap_words;  // break at spaces where possible; otherwise fill rows
-};
-
-static struct page s_pages[PAGES_MAX];
+static struct card s_pages[PAGES_MAX];
 static int s_page_count;
 static uint32_t s_page_ms;
+static uint32_t s_pages_total_ms;
 
 // The guest WiFi page, when the network fits a QR code. Filled by our task
 // before the page is shown and wiped once it has gone.
@@ -83,102 +70,61 @@ static void draw_wifi(uint8_t *rgb, uint32_t ms) {
 }
 
 static TickType_t s_timer_end;  // 0: no timer running
+static uint32_t s_timer_total_ms;
 static volatile bool s_timer_on;
 
-// Splits text into rows of at most COLS characters. Returns the row count;
-// starts[i] and lens[i] describe row i.
-static int layout(const char *text, bool wrap_words, int max_rows,
-                  int starts[], int lens[]) {
-  int n = (int)strlen(text), rows = 0, i = 0;
-  while (i < n && rows < max_rows) {
-    if (wrap_words) {
-      while (text[i] == ' ') i++;
-      if (i >= n) break;
-    }
-    int len = n - i < COLS ? n - i : COLS;
-    if (wrap_words && i + len < n && text[i + len] != ' ') {
-      int back = len;
-      while (back > 0 && text[i + back - 1] != ' ') back--;
-      if (back > 0) len = back;  // break after the last space that fits
-    }
-    starts[rows] = i;
-    lens[rows] = len;
-    if (wrap_words) {
-      while (lens[rows] > 0 && text[i + lens[rows] - 1] == ' ') lens[rows]--;
-    }
-    rows++;
-    i += len;
-  }
-  return rows;
-}
-
-static void draw_page(uint8_t *rgb, const struct page *p) {
-  int starts[ROWS], lens[ROWS];
-  bool titled = p->title[0] != '\0';
-  int rows = layout(p->text, p->wrap_words, titled ? ROWS - 1 : ROWS, starts, lens);
-  int total = rows + (titled ? 1 : 0);
-  // Words are centred, like a sign; a code is set from the left edge so its
-  // rows read as one string.
-  int y = p->wrap_words ? (DISPLAY_HEIGHT - (total * FONT_LINE - 1)) / 2 : 0;
-  if (titled) {
-    int w = font_width((int)strlen(p->title), 1);
-    font_draw(rgb, p->wrap_words ? (DISPLAY_WIDTH - w) / 2 : 2, y, p->title, 1, ACCENT);
-    y += FONT_LINE;
-  }
-  for (int r = 0; r < rows; r++) {
-    int w = font_width(lens[r], 1);
-    font_draw_n(rgb, p->wrap_words ? (DISPLAY_WIDTH - w) / 2 : 2, y,
-                p->text + starts[r], lens[r], 1, TEXT);
-    y += FONT_LINE;
-  }
-}
-
 static void draw_pages(uint8_t *rgb, uint32_t ms) {
-  if (s_page_count <= 0) return;
-  draw_page(rgb, &s_pages[(ms / s_page_ms) % s_page_count]);
+  int count = s_page_count;
+  if (count <= 0) return;
+  int i = (int)((ms / s_page_ms) % count);
+  // One card counts down its own time; several show which page is up.
+  card_draw(rgb, &s_pages[i], ms, s_pages_total_ms, i, count);
 }
 
-static void set_page(int i, const char *title, const char *text, bool wrap_words) {
+static void set_page(int i, enum card_icon icon, const char *title, const char *text,
+                     bool wrap_words) {
+  s_pages[i].icon = icon;
   snprintf(s_pages[i].title, sizeof(s_pages[i].title), "%s", title ? title : "");
   snprintf(s_pages[i].text, sizeof(s_pages[i].text), "%s", text ? text : "");
   s_pages[i].wrap_words = wrap_words;
+  s_pages[i].level = -1;
 }
 
-// Shows one or more pages, each for page_ms, for total_ms altogether.
+// Shows the pages set, each for page_ms, for total_ms altogether. They
+// arrive through the transition set for images.
 static void show_pages(int count, uint32_t page_ms, uint32_t total_ms) {
-  gfx_overlay_clear(draw_pages);  // the graphics task must not read half a change
-  vTaskDelay(pdMS_TO_TICKS(60));
   s_page_count = count;
   s_page_ms = page_ms;
-  gfx_overlay_show(draw_pages, total_ms);
+  s_pages_total_ms = total_ms;
+  gfx_overlay_show_fx(draw_pages, total_ms);
 }
 
-static void label(const char *title, const char *text, uint32_t ms) {
+// Takes the pages down so the graphics task isn't reading them while they
+// are changed. Call before set_page.
+static void clear_pages(void) {
   gfx_overlay_clear(draw_pages);
   vTaskDelay(pdMS_TO_TICKS(60));
-  set_page(0, title, text, true);
-  s_page_count = 1;
-  s_page_ms = ms ? ms : LABEL_MS;
-  gfx_overlay_show(draw_pages, ms ? ms : LABEL_MS);
+}
+
+// One card for a moment: what a press did, or a notice. level 0 to 100
+// adds a meter; -1 for none.
+static void notice(enum card_icon icon, const char *title, const char *text, int level,
+                   uint32_t ms) {
+  clear_pages();
+  set_page(0, icon, title, text, true);
+  s_pages[0].level = level;
+  show_pages(1, ms ? ms : LABEL_MS, ms ? ms : LABEL_MS);
 }
 
 // --- timer
 
 static void draw_timer(uint8_t *rgb, uint32_t ms) {
   TickType_t now = xTaskGetTickCount();
-  if ((int32_t)(s_timer_end - now) > 0) {
-    uint32_t left = ((s_timer_end - now) * portTICK_PERIOD_MS + 999) / 1000;
-    char text[16];
-    snprintf(text, sizeof(text), "%02u:%02u", (unsigned)(left / 60) % 1000, (unsigned)(left % 60));
-    int w = font_width((int)strlen(text), 2);
-    font_draw(rgb, (DISPLAY_WIDTH - w) / 2, (DISPLAY_HEIGHT - FONT_H * 2) / 2, text, 2, TEXT);
-    return;
-  }
-  // Time's up: flash for a while.
-  if ((now * portTICK_PERIOD_MS / 400) % 2 == 0) {
-    const char *text = "TIME UP";
-    int w = font_width((int)strlen(text), 1);
-    font_draw(rgb, (DISPLAY_WIDTH - w) / 2, (DISPLAY_HEIGHT - FONT_H) / 2, text, 1, ACCENT);
+  int32_t left = (int32_t)(s_timer_end - now);
+  if (left > 0) {
+    card_draw_timer(rgb, (uint32_t)left * portTICK_PERIOD_MS, s_timer_total_ms, ms);
+  } else {
+    card_draw_time_up(rgb, (uint32_t)(-left) * portTICK_PERIOD_MS);
   }
 }
 
@@ -189,18 +135,19 @@ static void timer_show(void) {
     s_timer_on = false;
     return;
   }
-  gfx_overlay_show(draw_timer, left * portTICK_PERIOD_MS);
+  gfx_overlay_show_fx(draw_timer, left * portTICK_PERIOD_MS);
 }
 
 static void timer_toggle(int minutes) {
   if (s_timer_on) {
     s_timer_on = false;
     gfx_overlay_clear(draw_timer);
-    label(NULL, "TIMER OFF", 0);
+    notice(CARD_TIMER, "TIMER", "cancelled", -1, 0);
     return;
   }
   if (minutes < 1 || minutes > TIMER_MAX_MIN) minutes = TIMER_DEFAULT_MIN;
-  s_timer_end = xTaskGetTickCount() + pdMS_TO_TICKS(minutes * 60000);
+  s_timer_total_ms = (uint32_t)minutes * 60000;
+  s_timer_end = xTaskGetTickCount() + pdMS_TO_TICKS(s_timer_total_ms);
   s_timer_on = true;
   timer_show();
 }
@@ -226,7 +173,7 @@ static void set_screen(bool off) {
 static void show_wifi(void) {
   static struct guest_wifi guest;
   if (config_load_guest(&guest) || guest.ssid[0] == '\0') {
-    label(NULL, "NO WIFI CODE SET", 2500);
+    notice(CARD_WIFI, "WIFI", "no code set", -1, 2500);
     return;
   }
   // A code to scan, if the name and password are short enough to fit one
@@ -244,22 +191,28 @@ static void show_wifi(void) {
     return;
   }
 
+  // Spelt out: the name, then the password, twenty characters to a page.
+  clear_pages();
   int n = 0;
-  set_page(n++, "WIFI", guest.ssid, false);
-  size_t len = strlen(guest.password);
-  if (len == 0) {
-    set_page(n++, "PASSWORD", "none: open network", true);
-  }
-  int parts = (int)((len + PAGE_TEXT_MAX - 1) / PAGE_TEXT_MAX);
-  for (int i = 0; i < parts && n < PAGES_MAX; i++) {
-    char title[32], part[PAGE_TEXT_MAX + 1];
-    if (parts > 1) {
-      snprintf(title, sizeof(title), "PASS %d/%d", i + 1, parts);
-    } else {
-      snprintf(title, sizeof(title), "PASSWORD");
+  const struct {
+    const char *what, *value;
+  } parts[] = {{"WIFI", guest.ssid}, {"PASS", guest.password}};
+  for (int k = 0; k < 2; k++) {
+    int len = (int)strlen(parts[k].value);
+    int count = (len + CARD_TEXT_MAX - 1) / CARD_TEXT_MAX;
+    if (k == 1 && len == 0) {
+      set_page(n++, CARD_WIFI, "PASSWORD", "none: open network", true);
     }
-    snprintf(part, sizeof(part), "%.*s", PAGE_TEXT_MAX, guest.password + i * PAGE_TEXT_MAX);
-    set_page(n++, title, part, false);
+    for (int i = 0; i < count && n < PAGES_MAX; i++) {
+      char title[16], part[CARD_TEXT_MAX + 1];
+      if (count > 1) {
+        snprintf(title, sizeof(title), "%s %d/%d", parts[k].what, i + 1, count);
+      } else {
+        snprintf(title, sizeof(title), "%s", k == 0 ? "WIFI" : "PASSWORD");
+      }
+      snprintf(part, sizeof(part), "%.*s", CARD_TEXT_MAX, parts[k].value + i * CARD_TEXT_MAX);
+      set_page(n++, CARD_WIFI, title, part, false);
+    }
   }
   // The password is copied into the pages; don't keep a second copy around.
   memset(&guest, 0, sizeof(guest));
@@ -269,28 +222,35 @@ static void show_wifi(void) {
 // --- device status
 
 static void show_status(void) {
+  clear_pages();
   int n = 0;
-  char text[PAGE_TEXT_MAX + 1];
+  char text[48];
 
   esp_netif_ip_info_t ip;
   esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
   wifi_ap_record_t ap;
   bool connected = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
   if (connected && netif != NULL && esp_netif_get_ip_info(netif, &ip) == ESP_OK) {
-    snprintf(text, sizeof(text), IPSTR, IP2STR(&ip.ip));
-    set_page(n++, "ADDRESS", text, false);
-    snprintf(text, sizeof(text), "%.20s %d dBm", (const char *)ap.ssid, ap.rssi);
-    set_page(n++, "WIFI", text, true);
+    // The address breaks in the middle: two numbers to a row.
+    snprintf(text, sizeof(text), "%d.%d. %d.%d", esp_ip4_addr1_16(&ip.ip),
+             esp_ip4_addr2_16(&ip.ip), esp_ip4_addr3_16(&ip.ip), esp_ip4_addr4_16(&ip.ip));
+    set_page(n++, CARD_INFO, "ADDRESS", text, true);
+    snprintf(text, sizeof(text), "%.10s %ddBm", (const char *)ap.ssid, ap.rssi);
+    set_page(n++, CARD_WIFI, "WIFI", text, true);
   } else {
-    set_page(n++, "WIFI", "not connected", true);
+    set_page(n++, CARD_WARN, "WIFI", "not connected", true);
   }
 
   long since = remote_ms_since_ok();
-  const char *link = since < 0 ? "no answer yet" : since < 90000 ? "connected" : "not answering";
-  snprintf(text, sizeof(text), "%s, %s", config_is_paired(s_cfg) ? "paired" : "not paired", link);
-  set_page(n++, "SERVER", text, true);
+  if (!config_is_paired(s_cfg)) {
+    set_page(n++, CARD_INFO, "SERVER", "not paired", true);
+  } else if (since >= 0 && since < 90000) {
+    set_page(n++, CARD_OK, "SERVER", "paired, connected", true);
+  } else {
+    set_page(n++, CARD_WARN, "SERVER", since < 0 ? "no answer yet" : "not answering", true);
+  }
 
-  set_page(n++, "FIRMWARE", BYTEBOARD_VERSION, false);
+  set_page(n++, CARD_INFO, "FIRMWARE", BYTEBOARD_VERSION, false);
   show_pages(n, STATUS_PAGE_MS, n * STATUS_PAGE_MS);
 }
 
@@ -319,7 +279,7 @@ static void post_press(const char *press, const char *note) {
   }
   if (failed) {
     ESP_LOGW(TAG, "The server didn't answer the button press");
-    if (!note[0]) label(NULL, "NO SERVER", 2000);
+    if (!note[0]) notice(CARD_WARN, "SERVER", "not answering", -1, 2000);
     return;
   }
   if (resp.status == 200 && resp.body != NULL) {
@@ -330,12 +290,16 @@ static void post_press(const char *press, const char *note) {
     if (cJSON_IsString(text) && text->valuestring[0]) {
       int show_ms = cJSON_IsNumber(ms) ? (int)ms->valuedouble : 0;
       if (show_ms < 0 || show_ms > 10000) show_ms = 0;
-      label(cJSON_IsString(title) ? title->valuestring : NULL, text->valuestring,
-            (uint32_t)show_ms);
+      const cJSON *icon = cJSON_GetObjectItemCaseSensitive(root, "icon");
+      const cJSON *level = cJSON_GetObjectItemCaseSensitive(root, "level");
+      int lv = cJSON_IsNumber(level) ? (int)level->valuedouble : -1;
+      notice(card_icon_named(cJSON_IsString(icon) ? icon->valuestring : NULL),
+             cJSON_IsString(title) ? title->valuestring : "", text->valuestring,
+             lv < 0 || lv > 100 ? -1 : lv, (uint32_t)show_ms);
     }
     cJSON_Delete(root);
   } else if (resp.status == 401) {
-    if (!note[0]) label(NULL, "PAIR AGAIN", 2000);
+    if (!note[0]) notice(CARD_WARN, "SERVER", "pair again", -1, 2000);
   } else if (resp.status != 200 && resp.status != 204 && resp.status != 429) {
     ESP_LOGW(TAG, "Button press: unexpected HTTP status %d", resp.status);
   }
@@ -395,7 +359,7 @@ static void actions_task(void *arg) {
     int note = s_guest_note;
     if (note) {
       s_guest_note = 0;
-      label("WIFI CODE", note == 1 ? "saved" : "removed", 2500);
+      notice(CARD_OK, "WIFI", note == 1 ? "code saved" : "code removed", -1, 2500);
     }
     // The code on the WiFi page holds the password: wipe it once the page
     // has gone.

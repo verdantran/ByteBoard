@@ -28,8 +28,8 @@ static const char *TAG = "orientation";
 #define AUTO_INCREMENT 0x80
 #define I2C_WAIT pdMS_TO_TICKS(50)
 
-// The axis that runs up the panel is the board's y: +1 g the usual way up
-// and -1 g upside down.
+// The axis that runs up the panel is the board's y: -1 g the usual way up
+// and +1 g upside down.
 #define AXIS_UP 1
 // Gravity along that axis has to pass this, in thousandths of g, to count
 // as a way up. Lying flat or on its side, neither does and nothing changes.
@@ -131,7 +131,7 @@ bool orientation_read(int mg[3]) {
 static int way_up(void) {
   int mg[3];
   if (!orientation_read(mg)) return 0;
-  return mg[AXIS_UP] > TILT_MG ? 1 : mg[AXIS_UP] < -TILT_MG ? -1 : 0;
+  return mg[AXIS_UP] < -TILT_MG ? 1 : mg[AXIS_UP] > TILT_MG ? -1 : 0;
 }
 
 static void orientation_task(void *arg) {

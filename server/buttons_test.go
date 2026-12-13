@@ -139,7 +139,7 @@ func TestButtonPlayback(t *testing.T) {
 
 	// Pause holds the app; a skip still moves, and the pause then holds that.
 	setButtons(t, h, id, `{"short":{"action":"pause"},"long":{"action":"back"}}`)
-	if got := decode[buttonReply](t, press(s, h, token, "press=short", nil)); got.Text != "PAUSED" {
+	if got := decode[buttonReply](t, press(s, h, token, "press=short", nil)); got.Title != "PAUSED" || got.Icon != "pause" {
 		t.Fatalf("pause said %+v", got)
 	}
 	if got := next(); got != second {
@@ -257,7 +257,7 @@ func TestButtonBrightnessHoldsUntilTheScheduleChanges(t *testing.T) {
 	// Each press steps up from where it is, then wraps round.
 	for _, want := range []int{60, 100, 10, 30, 60} {
 		got := decode[buttonReply](t, press(s, h, token, "press=short", nil))
-		if brightness() != want || got.Text != itoa(int64(want))+"%" {
+		if brightness() != want || got.Text != itoa(int64(want))+"%" || got.Level == nil || *got.Level != want {
 			t.Fatalf("brightness %d (said %+v), want %d", brightness(), got, want)
 		}
 	}
