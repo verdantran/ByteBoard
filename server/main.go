@@ -149,7 +149,7 @@ const dashboardCSP = "default-src 'self'; script-src 'self'; style-src 'self' 'u
 
 // dashboardPages are the dashboard's addresses. It is a single-page app, so
 // each one is answered with index.html and the page's script shows the rest.
-var dashboardPages = map[string]bool{"/app": true, "/add": true, "/settings": true, "/login": true}
+var dashboardPages = map[string]bool{"/app": true, "/add": true, "/settings": true, "/login": true, "/react": true}
 
 // dashboard serves the built dashboard from dir: its files, index.html for
 // its page addresses, and a redirect from the addresses it had before it was

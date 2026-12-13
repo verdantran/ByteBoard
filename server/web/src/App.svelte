@@ -10,10 +10,11 @@
   import AppPage from './pages/AppPage.svelte';
   import Add from './pages/Add.svelte';
   import Settings from './pages/Settings.svelte';
+  import React from './pages/React.svelte';
   import Login from './pages/Login.svelte';
   import NotFound from './pages/NotFound.svelte';
 
-  const pages = { '/': Overview, '/app': AppPage, '/add': Add, '/settings': Settings, '/login': Login };
+  const pages = { '/': Overview, '/app': AppPage, '/add': Add, '/settings': Settings, '/react': React, '/login': Login };
   const Page = $derived(pages[route.path] ?? NotFound);
 
   // A glow marked data-ambient takes the colour of the matrix beside it, the

@@ -43,6 +43,7 @@
     <span class="nav-bubble" class:live aria-hidden="true" bind:this={bubble}></span>
     <a href="/" aria-current={on('/')} onpointerenter={enter} onfocus={focus} onblur={blur}>Overview</a>
     <a href="/add" data-nav="install" aria-current={on('/add')} onpointerenter={enter} onfocus={focus} onblur={blur}>Add apps</a>
+    <a href="/react" data-nav="admin" aria-current={on('/react')} onpointerenter={enter} onfocus={focus} onblur={blur}>React</a>
     <a href="/settings" data-nav="admin" aria-current={on('/settings')} onpointerenter={enter} onfocus={focus} onblur={blur}>Settings</a>
     <button type="button" data-nav="admin" onclick={signOut} onpointerenter={enter} onfocus={focus} onblur={blur}>Sign out</button>
     <a href={route.path === '/login' ? '/login' + route.query : loginURL()} class="pill" data-nav="guest" aria-current={on('/login')}>Sign in</a>
