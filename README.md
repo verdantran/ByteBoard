@@ -19,9 +19,6 @@ Each folder has its own readme with setup instructions. The usual order is:
 
 ## What you need
 
-The enclosure has been printed in full and assembled with the panel and the board, and it works. Items marked
-"by design" are what the case is drawn for; they haven't each been confirmed on that build.
-
 ### Electronics
 
 | Item | Qty | Notes |
