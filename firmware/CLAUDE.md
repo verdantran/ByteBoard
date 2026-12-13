@@ -2,7 +2,7 @@
 
 ## Licensing rules (Apache 2.0)
 
-This repo is a **public fork** of [tidbyt/hdk](https://github.com/tidbyt/hdk), licensed under Apache License 2.0 (`LICENSE`). Every push to the public repo counts as distribution under the license, so the conditions below always apply. Follow them on every change, not just before a release.
+This folder is a **fork** of [tidbyt/hdk](https://github.com/tidbyt/hdk), kept inside the ByteBoard repository (it was the public repo `verdantran/byteboard-hdk`), licensed under Apache License 2.0 (`LICENSE` here and at the repository root). The server it talks to is in `../server`; the contract between them is in `../server/CLAUDE.md`. Every push to the public repo counts as distribution under the license, so the conditions below always apply. Follow them on every change, not just before a release.
 
 ### When modifying an existing file
 - Add a modification notice at the top of the file (Apache 2.0 §4(b)) if it has none yet:

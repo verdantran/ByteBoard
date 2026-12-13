@@ -194,7 +194,7 @@ async function decodeFrames(blob) {
 
 // Matrix draws into a canvas laid over a `.matrix` element's unlit dots.
 // --- transitions, as the matrix firmware draws them (src/effects.c in
-// byteboard-hdk). Keep the two in step.
+// this repository's firmware folder). Keep the two in step.
 
 export const TRANSITIONS = ['crossfade', 'push', 'slide', 'dissolve'];
 

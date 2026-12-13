@@ -157,6 +157,11 @@ To build both architectures and push them to your own registry in one step, repl
 docker buildx build --platform linux/amd64,linux/arm64 -t <registry>/matrix-api:latest --push .
 ```
 
+## Licence
+
+The server and dashboard are part of [ByteBoard](../README.md) and licensed under the
+[Apache License 2.0](../LICENSE).
+
 ## Third-party software
 
 | Software | Used for | Licence |

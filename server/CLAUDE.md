@@ -1,7 +1,8 @@
-# ByteBoard
+# ByteBoard server
 
-A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LED matrix, plus a dashboard in `web/`
-(a Svelte 5 single-page app built with Vite into `public/`, which the Go server serves; `public/` is not in git). The matrix runs firmware based on Tidbyt's open-source hdk.
+This folder of the ByteBoard repository holds a Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LED matrix, plus a dashboard in `web/`
+(a Svelte 5 single-page app built with Vite into `public/`, which the Go server serves; `public/` is not in git). The matrix runs the firmware in `../firmware`, a fork of Tidbyt's open-source hdk.
+The whole repository is under the Apache License 2.0 (`../LICENSE`).
 
 ## Commands
 
@@ -15,7 +16,7 @@ A Go API (stdlib only) that renders pixlet `.star` apps to 64×32 WebP for an LE
 
 The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image, from Tronbyt's maintained fork
 `tronbyt/pixlet`; Tidbyt's original has had no release since 2024), and forks of
-`tidbyt/hdk` and `tidbyt/community` (`verdantran/byteboard-hdk`, `verdantran/community`).
+`tidbyt/hdk` and `tidbyt/community` (`../firmware`, `verdantran/community`).
 
 - **Trademarks:** Apache 2.0 grants no trademark rights (section 6). Never use "Tidbyt" in the product name, wordmark,
   page titles, image names, repo names or logos, and never imply ByteBoard is official or endorsed. Describing
@@ -68,7 +69,7 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 
 ## The firmware contract
 
-The matrix runs ByteBoard's hdk firmware (`../byteboard-hdk`). Changing anything below needs a matching firmware change.
+The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything below needs a matching firmware change.
 
 - **Unpaired (legacy):** polls `/api/apps/execute` every ~10 s over HTTP. Besides the WebP body it reads
   `X-Brightness` (integer 0–100, a share of the panel's safe maximum; 0 is off), sent on every response including

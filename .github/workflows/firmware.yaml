@@ -1,9 +1,12 @@
-name: Build
+name: Firmware
 
+# Builds the firmware in firmware/ when it, or this file, changes.
 on:
   push:
     branches: [main]
+    paths: ["firmware/**", ".github/workflows/firmware.yaml"]
   pull_request:
+    paths: ["firmware/**", ".github/workflows/firmware.yaml"]
   workflow_dispatch:
 
 permissions:
@@ -12,6 +15,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
     steps:
       - uses: actions/checkout@v7
 
@@ -24,7 +30,7 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.platformio
-          key: pio-${{ runner.os }}-${{ hashFiles('platformio.ini') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
 
       # setuptools<81: the pinned espressif32 platform still imports
       # pkg_resources, which newer setuptools removed.
@@ -45,8 +51,8 @@ jobs:
         with:
           name: firmware-${{ github.sha }}
           path: |
-            .pio/build/adafruit_matrixportal_esp32s3/bootloader.bin
-            .pio/build/adafruit_matrixportal_esp32s3/partitions.bin
-            .pio/build/adafruit_matrixportal_esp32s3/ota_data_initial.bin
-            .pio/build/adafruit_matrixportal_esp32s3/firmware.bin
+            firmware/.pio/build/adafruit_matrixportal_esp32s3/bootloader.bin
+            firmware/.pio/build/adafruit_matrixportal_esp32s3/partitions.bin
+            firmware/.pio/build/adafruit_matrixportal_esp32s3/ota_data_initial.bin
+            firmware/.pio/build/adafruit_matrixportal_esp32s3/firmware.bin
           if-no-files-found: error

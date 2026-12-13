@@ -1,8 +1,8 @@
-<!-- Modified by ByteBoard contributors, 2026: rewritten for the MatrixPortal S3 fork; pairing with a ByteBoard server; splash styles; pairing animation -->
+<!-- Modified by ByteBoard contributors, 2026: rewritten for the MatrixPortal S3 fork; pairing with a ByteBoard server; splash styles; pairing animation; now the firmware folder of the ByteBoard repository -->
 # Hardware Development Kit (ByteBoard fork)
-[![Build](https://img.shields.io/github/actions/workflow/status/verdantran/byteboard-hdk/build.yaml?branch=main&style=flat-square)](https://github.com/verdantran/byteboard-hdk/actions/workflows/build.yaml)
+[![Firmware](https://img.shields.io/github/actions/workflow/status/verdantran/ByteBoard/firmware.yaml?branch=main&style=flat-square)](https://github.com/verdantran/ByteBoard/actions/workflows/firmware.yaml)
 
-> **This is an unofficial fork of [tidbyt/hdk](https://github.com/tidbyt/hdk)**
+> **This folder is an unofficial fork of [tidbyt/hdk](https://github.com/tidbyt/hdk)**
 > for the Adafruit MatrixPortal S3. It is not affiliated with or endorsed by
 > Tidbyt. Changes made in this fork are marked with a "Modified by ByteBoard
 > contributors" notice at the top of each affected file.
@@ -47,7 +47,7 @@ Use `--show` to see the current settings. You can also type `help` in a serial
 monitor for the underlying commands.
 
 ### Pairing with a ByteBoard server
-With a [ByteBoard API](https://github.com/verdantran/ByteBoardAPI) server, pair
+With a [ByteBoard server](../server), pair
 the device instead of giving it an image URL. A paired device:
 - talks to the server over HTTPS, trusting only that server's own certificate;
 - identifies itself with its own token, which you can revoke from the dashboard;
@@ -109,8 +109,8 @@ pio device monitor
 ```
 
 ## Contributing
-See [CONTRIBUTING](docs/CONTRIBUTING.md), [SUPPORT](docs/SUPPORT.md) and
-[SECURITY](docs/SECURITY.md).
+See [CONTRIBUTING](../docs/CONTRIBUTING.md), [SUPPORT](../docs/SUPPORT.md) and
+[SECURITY](../docs/SECURITY.md).
 
 [1]: https://github.com/tidbyt/pixlet
 [2]: https://docs.platformio.org/en/latest/core/installation/index.html
