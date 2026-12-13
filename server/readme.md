@@ -47,7 +47,7 @@ The matrix has two buttons next to its USB port. **Up** always skips to the next
 | Action | What it does |
 | --- | --- |
 | Turn the screen off or on | Blanks the panel until any button is pressed (or it's turned on from the dashboard, or power-cycled) |
-| Show the guest WiFi code | Shows a network name and password for 30 seconds |
+| Show the guest WiFi code | Shows a QR code guests scan to join, for 30 seconds (the name and password are spelt out if they're too long for a code) |
 | Start or cancel a timer | Counts down the minutes you set, then flashes |
 | Show the matrix's status | Its address, WiFi signal, server connection and firmware version |
 | Pause or resume | Holds the rotation on the current app |
@@ -59,7 +59,7 @@ The matrix has two buttons next to its USB port. **Up** always skips to the next
 
 The first four are carried out by the matrix itself and work when the server can't be reached. For the rest the matrix reports the press and the server acts on it; if the server doesn't answer, the panel says so and the press is dropped rather than replayed later. Only paired matrices have an assignable button. An unpaired matrix's Up button fetches the next app.
 
-**The guest WiFi code** is set in the same dialog. It goes from your browser through the server straight to the matrix, which is the only place it's stored: the server holds it in memory for a few seconds while the matrix collects it, never writes it to disk or logs, and can't show it again. The matrix must be online, and the dashboard must be open over HTTPS (or on the server's own machine). Anyone who can press the button can read the code off the panel, so use a guest network rather than your main WiFi password.
+**The guest WiFi code** is set in the same dialog. It goes from your browser through the server straight to the matrix, which is the only place it's stored: the server holds it in memory for a few seconds while the matrix collects it, never writes it to disk or logs, and can't show it again. The matrix must be online, and the dashboard must be open over HTTPS (or on the server's own machine). Anyone who can press the button can scan or read the code off the panel, so use a guest network rather than your main WiFi password. A QR code fits when the name and password together are 35 characters or fewer. Assign the action before sending a code: when neither press shows the WiFi code any more, the matrix deletes it.
 
 ## Endpoints
 

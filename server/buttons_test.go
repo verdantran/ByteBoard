@@ -318,6 +318,11 @@ func TestWifiCodeGoesStraightToTheDevice(t *testing.T) {
 	s, h, dataDir := storeServer(t, []string{"a.star"})
 	id, token := pair(t, h, "Hall")
 	const secret = "correct horse battery"
+	// No press shows the code yet: it is refused, as the device wouldn't keep it.
+	if rec := secureDo(h, "PUT", "/api/devices/"+id+"/wifi-code", `{"ssid":"Guests","password":"x"}`); rec.Code != http.StatusConflict {
+		t.Fatalf("no press shows the code: %d %s", rec.Code, rec.Body)
+	}
+	setButtons(t, h, id, `{"short":{"action":"wifi"}}`)
 	body := `{"ssid":"Guests","password":"` + secret + `"}`
 	path := "/api/devices/" + id + "/wifi-code"
 

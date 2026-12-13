@@ -1,0 +1,9 @@
+{
+    "name": "qrcodegen",
+    "build": {
+        "srcFilter": [
+            "+<qrcodegen.c>"
+        ],
+        "includeDir": "."
+    }
+}

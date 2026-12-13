@@ -35,7 +35,8 @@ import (
 //
 //   GET /api/device/wifi-code
 //
-// after which only the device has it.
+// after which only the device has it. The device deletes it by itself when
+// neither press is set to show it any more.
 
 // Button actions. The firmware knows the names in localActions.
 var buttonActions = []string{
@@ -525,8 +526,17 @@ func (s *Server) relayWifiCode(w http.ResponseWriter, r *http.Request, p *pendin
 	}
 
 	s.mu.Lock()
-	known := slices.ContainsFunc(s.devices, func(d Device) bool { return d.ID == id })
+	i := slices.IndexFunc(s.devices, func(d Device) bool { return d.ID == id })
+	known := i >= 0
 	connected := s.deviceStatus[id].Waiting > 0
+	// The device deletes its code when neither press shows it, so one sent
+	// before the action is assigned wouldn't last.
+	shown := known && (s.devices[i].Buttons.Short.Action == "wifi" || s.devices[i].Buttons.Long.Action == "wifi")
+	if !p.clear && known && !shown {
+		s.mu.Unlock()
+		http.Error(w, "Set a press to show the guest WiFi code and save first.", http.StatusConflict)
+		return
+	}
 	if known && connected {
 		p.expires = s.now().Add(wifiCodeWait)
 		s.pendingWifi[id] = p
