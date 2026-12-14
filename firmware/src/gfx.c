@@ -8,6 +8,7 @@
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 // Modified by ByteBoard contributors, 2026: both images keep playing during a transition
 // Modified by ByteBoard contributors, 2026: images are held in external memory, leaving internal memory for TLS
+// Modified by ByteBoard contributors, 2026: no frame is held longer than GFX_FRAME_MAX_MS, whatever the image says
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -35,6 +36,9 @@ static const char *TAG = "gfx";
 
 // How long a still image counts as one "loop".
 #define GFX_STILL_IMAGE_MS 1000
+// The longest one frame is held. An image can ask for hours, and nothing
+// else is looked at while a frame waits, so a longer wait is cut to this.
+#define GFX_FRAME_MAX_MS 10000
 
 // A frame shown this much later than its animation asked for counts as late.
 #define GFX_LATE_MS 15
@@ -477,6 +481,15 @@ static void out_keep(WebPAnimDecoder *dec, const void *buf, const WebPAnimInfo *
   s_out.due = due;
 }
 
+// How long a frame is held, from its timestamp and the one before. The
+// timestamps come from the image, so they may be huge or run backwards.
+static int frame_ms(int ts, int last_ts) {
+  int64_t ms = (int64_t)ts - last_ts;
+  if (ms < 0) return 0;
+  if (ms > GFX_FRAME_MAX_MS) return GFX_FRAME_MAX_MS;
+  return (int)ms;
+}
+
 // Moves the outgoing image on a frame if one is due. Returns the frame to
 // transition from: `from` until the image has moved, s_from after.
 static const uint8_t *out_step(TickType_t now, const uint8_t *from) {
@@ -496,7 +509,7 @@ static const uint8_t *out_step(TickType_t now, const uint8_t *from) {
     return from;
   }
   to_panel(pix, s_out.cw, s_out.ch, s_from);
-  s_out.due = now + pdMS_TO_TICKS(ts - s_out.last_ts);
+  s_out.due = now + pdMS_TO_TICKS(frame_ms(ts, s_out.last_ts));
   s_out.last_ts = ts;
   s_out.frame++;
   return s_from;
@@ -542,7 +555,7 @@ static void transition_to(uint8_t *to, struct incoming *in) {
     // The arriving image plays once through at most; a short one waits on
     // its last frame.
     if (in != NULL && *in->frame + 1 < in->count &&
-        now - *in->shown >= pdMS_TO_TICKS(*in->ts - *in->last_ts)) {
+        now - *in->shown >= pdMS_TO_TICKS(frame_ms(*in->ts, *in->last_ts))) {
       uint8_t *pix;
       int ts;
       if (WebPAnimDecoderGetNext(in->dec, &pix, &ts)) {
@@ -660,7 +673,7 @@ static int play_webp(const uint8_t *buf, size_t len,
       frameTick = xTaskGetTickCount();
     }
     show(s_frame);
-    delay = timestamp - lastTimestamp;
+    delay = frame_ms(timestamp, lastTimestamp);
     lastTimestamp = timestamp;
   }
   if (delay > 0) {

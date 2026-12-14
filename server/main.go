@@ -18,6 +18,17 @@ import (
 	_ "time/tzdata" // routines and quiet hours need TZ to resolve even without system zone files
 )
 
+const (
+	// The shortest time between renders through /api/apps/execute, which
+	// needs no sign-in. Unpaired matrices ask about every 10 s.
+	executeGap = 2 * time.Second
+	// How long a client may take to send a request, and how long a
+	// connection may sit unused, so slow or silent clients don't pile up.
+	// Neither limits how long a reply may take: device events are held open.
+	readTimeout = 30 * time.Second
+	idleTimeout = 2 * time.Minute
+)
+
 func main() {
 	port := env("PORT", "3000")
 	dir := env("STAR_MODULES_DIR", "star_modules")
@@ -28,7 +39,7 @@ func main() {
 	}
 
 	tlsPort := env("TLS_PORT", "3443")
-	opts := []Option{WithRenderTimeout(timeout), WithDeviceAllowHTTP(os.Getenv("DEVICE_ALLOW_HTTP") == "1")}
+	opts := []Option{WithRenderTimeout(timeout), WithExecuteGap(executeGap), WithDeviceAllowHTTP(os.Getenv("DEVICE_ALLOW_HTTP") == "1")}
 	var tlsCert *tls.Certificate
 	if dataDir := env("DATA_DIR", "data"); dataDir != "off" {
 		if store, err := OpenStore(dataDir); err != nil {
@@ -77,6 +88,8 @@ func main() {
 		Addr:              ":" + port,
 		Handler:           mux,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
 		BaseContext:       base,
 	}
 	// HTTPS serves the same API and dashboard. Paired devices must use it;
@@ -87,6 +100,8 @@ func main() {
 			Addr:              ":" + tlsPort,
 			Handler:           mux,
 			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       readTimeout,
+			IdleTimeout:       idleTimeout,
 			BaseContext:       base,
 			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{*tlsCert}, MinVersion: tls.VersionTLS12},
 		}

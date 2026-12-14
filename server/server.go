@@ -88,7 +88,12 @@ type Server struct {
 	lastServed    map[string]*Frame // device ID -> the rotation's frame it last fetched
 
 	previewSem chan struct{} // limits concurrent preview renders
-	installMu  sync.Mutex    // one install, update, upload or removal at a time
+
+	// The legacy endpoint needs no sign-in, so it renders at most once per
+	// executeGap; a caller that asks sooner gets the current frame again.
+	executeGap time.Duration
+	executedAt time.Time
+	installMu  sync.Mutex // one install, update, upload or removal at a time
 
 	auth *Auth
 }
@@ -100,6 +105,7 @@ func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.gith
 func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
 func WithClock(now func() time.Time) Option    { return func(s *Server) { s.now = now } }
 func WithTLS(info TLSInfo) Option              { return func(s *Server) { s.tls = &info } }
+func WithExecuteGap(d time.Duration) Option    { return func(s *Server) { s.executeGap = d } }
 
 // WithDeviceAllowHTTP lets devices use plain HTTP, e.g. behind a reverse
 // proxy that terminates TLS. Without it device endpoints need HTTPS.
