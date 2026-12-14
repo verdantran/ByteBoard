@@ -44,7 +44,7 @@ Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
 ### Orientation
 
-Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. When the picture is upside down the two buttons swap, so the top one still skips. Lying flat, the matrix keeps the way it last was.
+Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. The buttons keep their jobs whichever way up the picture is. Lying flat, the matrix keeps the way it last was.
 
 ### Reactions
 

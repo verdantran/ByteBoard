@@ -381,9 +381,11 @@ static int fetch_next(bool now) {
     case 200:
       accepted();
       ESP_LOGI(TAG, "Downloaded webp (%d bytes)", resp.len);
-      ESP_LOGI(TAG, "Available heap : %d bytes | psram : %d bytes ",
+      ESP_LOGI(TAG, "Available heap : %d bytes | psram : %d bytes | internal : %d bytes (lowest %d)",
                esp_get_free_heap_size(),
-               heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+               heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+               heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+               heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
       gfx_update_ex(resp.body, resp.len, now);
       break;
     case 204:
