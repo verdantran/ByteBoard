@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # Modified by ByteBoard contributors, 2026: stop compiling WiFi credentials and URL into the firmware
 # Modified by ByteBoard contributors, 2026: generate src/version.h from git
+# Modified by ByteBoard contributors, 2026: release versions from firmware-v tags, or BYTEBOARD_VERSION
 
 Import("env")
 
@@ -17,13 +18,18 @@ def write_version() -> None:
     import subprocess
 
     project = env.subst("$PROJECT_DIR")
-    try:
-        version = subprocess.run(
-            ["git", "describe", "--tags", "--always", "--dirty"],
-            cwd=project, capture_output=True, text=True, check=True,
-        ).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        version = ""
+    # Releases are tagged firmware-v1.2.3 and report "1.2.3"; a build after
+    # one reports "1.2.3-4-gabc1234". With no such tag it is the commit.
+    # BYTEBOARD_VERSION in the environment overrides all of that.
+    version = os.environ.get("BYTEBOARD_VERSION", "")
+    if not version:
+        try:
+            version = subprocess.run(
+                ["git", "describe", "--tags", "--match", "firmware-v*", "--always", "--dirty"],
+                cwd=project, capture_output=True, text=True, check=True,
+            ).stdout.strip().removeprefix("firmware-v")
+        except (OSError, subprocess.CalledProcessError):
+            version = ""
     # Keep it to characters that are safe in a C string and an HTTP header.
     version = "".join(c for c in version if c.isalnum() or c in ".-_+")[:40] or "dev"
 

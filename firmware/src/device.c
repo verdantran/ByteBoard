@@ -12,7 +12,8 @@
 // The state from the events channel also carries what this device's
 // assignable button does, a request to turn the panel back on, and word that
 // a guest WiFi code is waiting to be collected (/api/device/wifi-code), and
-// which way up to draw the picture (orientation.h).
+// which way up to draw the picture (orientation.h), and word of a firmware
+// update (ota.h): whether to show the prompt, and when to install it.
 
 #include "device.h"
 
@@ -30,6 +31,7 @@
 #include "actions.h"
 #include "display.h"
 #include "orientation.h"
+#include "ota.h"
 #include "effects.h"
 #include "gfx.h"
 #include "remote.h"
@@ -76,6 +78,7 @@ static void secured(void) {
 // usual splash.
 static void accepted(void) {
   gfx_set_lock(EFFECTS_LOCK_SECURE);
+  ota_confirm();
   if (!s_fresh) return;
   s_fresh = false;
   ESP_LOGI(TAG, "The server accepted this device: paired");
@@ -115,6 +118,8 @@ static volatile int s_dwell_ms = DEFAULT_DWELL_MS;
 // The last "wake" counter seen; a change means turn the panel back on.
 static double s_wake;
 static bool s_have_wake;
+static double s_install;
+static bool s_have_install;
 
 static void json_action(const cJSON *buttons, const char *key, char *out,
                         size_t size, int *minutes) {
@@ -278,6 +283,32 @@ static int apply_state(struct remote_session *session, const char *body,
     if (s_have_wake && w->valuedouble != s_wake) actions_wake();
     s_wake = w->valuedouble;
     s_have_wake = true;
+  }
+
+  // A firmware update: the prompt comes and goes as the server says, and a
+  // rise in "install" means install it now. The first value seen is a
+  // baseline; a fall (the server restarted) is only a new baseline.
+  const cJSON *up = cJSON_GetObjectItemCaseSensitive(root, "update");
+  if (cJSON_IsObject(up)) {
+    const cJSON *prompt = cJSON_GetObjectItemCaseSensitive(up, "prompt");
+    const cJSON *install = cJSON_GetObjectItemCaseSensitive(up, "install");
+    if (!ota_busy()) gfx_set_badge(cJSON_IsTrue(prompt));
+    if (cJSON_IsNumber(install)) {
+      if (s_have_install && install->valuedouble > s_install) {
+        const cJSON *ver = cJSON_GetObjectItemCaseSensitive(up, "version");
+        const cJSON *sha = cJSON_GetObjectItemCaseSensitive(up, "sha256");
+        ota_start(s_cfg, cJSON_IsString(ver) ? ver->valuestring : NULL,
+                  json_int(up, "size", 0, 0, 16 << 20),
+                  cJSON_IsString(sha) ? sha->valuestring : NULL);
+      }
+      s_install = install->valuedouble;
+      s_have_install = true;
+    }
+  } else {
+    if (!ota_busy()) gfx_set_badge(false);
+    // No update on offer: the count starts again from nothing.
+    s_install = 0;
+    s_have_install = true;
   }
 
   const cJSON *code = cJSON_GetObjectItemCaseSensitive(root, "wifiCode");
@@ -445,6 +476,7 @@ void device_run(const struct device_config *cfg) {
     // than the server's pace (an unchanged image doesn't restart its turn).
     bool due = xTaskGetTickCount() - last >= pdMS_TO_TICKS(wait_ms) &&
                gfx_ready_for_next(s_dwell_ms);
+    if (ota_busy()) continue;  // the connection and the panel are the update's
     if (!now && !due) {
       continue;
     }

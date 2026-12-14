@@ -3,6 +3,7 @@
 // Modified by ByteBoard contributors, 2026: pairing animation in place of the splash
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
+// Modified by ByteBoard contributors, 2026: a prompt in the corner when a firmware update is waiting
 
 #pragma once
 
@@ -83,5 +84,9 @@ void gfx_overlay_clear(gfx_overlay_fn draw);
 
 // The overlay showing now, or NULL.
 gfx_overlay_fn gfx_overlay_current(void);
+
+// Shows or hides the update prompt: a yellow corner with an up arrow, at
+// the top right of whatever is on the panel.
+void gfx_set_badge(bool on);
 
 void gfx_shutdown();

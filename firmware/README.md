@@ -128,7 +128,8 @@ the server; if it can't be reached the panel says so.
 Whatever a press does, the panel answers with a card: a symbol and a title on a
 tinted band, a line or two of text, and a bar that runs down while the card is
 up. Cards, the timer and the status pages arrive through the transition set
-for images.
+for images. When you save new button settings in the dashboard, the panel
+shows a tick card to say they arrived.
 
 While the screen is off, any button turns it back on, and so does restarting
 the board. A scheduled brightness change does not.
@@ -161,6 +162,35 @@ The QR codes are made with Project Nayuki's QR Code generator
 
 The text on these pages is drawn with a small built-in font. To change a
 letter, edit `tools/gen_font.py` and run it to rewrite `src/font.c`.
+
+## Updates over the air
+A paired device can take new firmware from its ByteBoard server, with no USB
+cable. Upload a `firmware.bin` in the dashboard under Settings → Devices.
+
+- When the server holds a newer release than the device runs, the panel shows
+  a yellow corner with an up arrow at its top right. It can be hidden for a
+  day from the dashboard.
+- Installing is always started by a person, from the dashboard. The panel
+  shows a progress card, the board writes the image to its spare app
+  partition, checks it against the SHA-256 the server gave, and restarts. The
+  buttons do nothing meanwhile.
+- A power cut during the download does no harm: the running firmware is not
+  touched until the new image is complete and checked.
+- After the restart the new firmware is on trial. If it doesn't hear from the
+  server within five minutes, the board restarts into the version before.
+
+The first firmware with this has to be flashed over USB, because going back
+after a bad update needs a bootloader built for it, and the bootloader is not
+updated over the air.
+
+**Versions.** A build takes its version from git: a commit tagged
+`firmware-v1.2.3` reports `1.2.3`, a later one `1.2.3-4-gabc1234`, and with no
+such tag it is the commit alone. Only numbered releases are compared, so a
+device on a development build is never prompted. `BYTEBOARD_VERSION=1.2.3 pio
+run` sets the version by hand. The image to upload is
+`.pio/build/adafruit_matrixportal_esp32s3/firmware.bin`.
+
+Images are not signed: the device trusts what its paired server sends.
 
 ## Brightness
 If the image URL's response includes an `X-Brightness` header (a whole number

@@ -56,6 +56,9 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   animations in `builtin/reactions/*.webp` are generated: change `tools/gen_reactions.py`, run it (it needs pixlet)
   and commit the WebP files. A reaction reaches its device as a change in the `advance` it is sent, which is why
   that value can differ between devices.
+- `firmware.go`: the firmware image offered to paired devices (`firmware.json` and `firmware/firmware.bin`), which
+  devices are behind it, the snoozed prompts and the install request. Version numbers are compared in
+  `versionNewer`; a build whose version isn't `X.Y.Z` is never prompted.
 - `buttons.go`: what each device's Down button does, the press endpoint, pause, the brightness override, and the
   guest WiFi code relay. The WiFi code must never be written to disk, logged, or returned to the dashboard.
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
@@ -100,6 +103,11 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
   - `GET /api/device/wifi-code`: one-time `{"id", "name", "ssid", "password"}` (`name`: up to 10 ASCII characters to show beside the QR code) or `{"id", "clear": true}`; `204` if none.
     The firmware asks over its open events connection (it lacks the memory for another TLS handshake), and
     deletes its stored code by itself when neither button action is `wifi`, then reports `none`.
+  - The events reply carries `"update": {"version", "size", "sha256", "prompt", "install"}` while the stored
+    firmware isn't the version the device reports. `prompt` shows or hides the corner prompt; a rise in `install`
+    (the first value seen is a baseline) means download `GET /api/device/firmware` now, check it against `sha256`,
+    and restart into it. The server finds the version in an uploaded image by the text
+    `ByteBoard-firmware-version:` (`firmwareMarker` here, `s_version_marker` in `firmware/src/main.c`).
   - The device adds `X-Screen: on|off`, `X-Flipped: 0|1` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
     "saved" depends on seeing that id come back.
   - `401` means the token was revoked; `403` means the request wasn't over TLS.
