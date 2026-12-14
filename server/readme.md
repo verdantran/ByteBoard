@@ -80,7 +80,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 
 | Method | Path | Auth | Returns |
 |---|---|---|---|
-| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Failing apps move to the failed list. The `X-Brightness` header (0–100) sets the matrix brightness. |
+| GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Failing apps move to the failed list. Renders at most once every 2 s: asked sooner, it returns the current image again. The `X-Brightness` header (0–100) sets the matrix brightness. |
 | GET | `/api/apps/current` | | Last image sent to the matrix, without advancing (`204` if none yet) |
 | GET | `/api/apps` | | JSON list of active apps. `config` is only included when signed in; `hasConfig` indicates whether config exists. GitHub apps include `codeUrl` pointing to the installed commit. |
 | GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden unless signed in), with `attempts` and `nextRetry`. Failed apps are retried after 5 min, 15 min, 45 min, ~2 h, then every 6 h, and rejoin rotation once they render. Saving an app's config retries it within a minute. |

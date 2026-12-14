@@ -275,3 +275,25 @@ func TestRetryFailed(t *testing.T) {
 		t.Fatalf("rotation after recovery = %v", seen)
 	}
 }
+
+func TestExecuteRendersAreSpacedOut(t *testing.T) {
+	s := newTestServer(t, []string{"a.star", "b.star"})
+	s.executeGap = time.Hour
+	h := s.Routes(NewAuth(testPassword))
+
+	if _, body := execute(t, h); body != "a.star" {
+		t.Fatalf("first = %q, want a.star", body)
+	}
+	// Asked again too soon: the same frame, and the rotation hasn't moved.
+	for range 3 {
+		if code, body := execute(t, h); code != http.StatusOK || body != "a.star" {
+			t.Fatalf("too soon = %d %q, want 200 a.star", code, body)
+		}
+	}
+	s.mu.Lock()
+	s.executedAt = time.Now().Add(-2 * time.Hour)
+	s.mu.Unlock()
+	if _, body := execute(t, h); body != "b.star" {
+		t.Fatalf("after the gap = %q, want b.star", body)
+	}
+}

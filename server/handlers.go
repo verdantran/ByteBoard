@@ -56,6 +56,19 @@ func writeImage(w http.ResponseWriter, m Module, img []byte) {
 
 func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	s.setBrightnessHeader(w)
+	// Anyone can call this, and each render runs an app: keep them apart.
+	s.mu.Lock()
+	now := time.Now()
+	cur := s.current
+	early := cur != nil && now.Sub(s.executedAt) < s.executeGap
+	if !early {
+		s.executedAt = now
+	}
+	s.mu.Unlock()
+	if early {
+		writeImage(w, cur.Module, cur.Image)
+		return
+	}
 	m, img, err := s.RenderNext(r.Context())
 	switch {
 	case errors.Is(err, errNoModules):
