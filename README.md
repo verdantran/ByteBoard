@@ -59,6 +59,12 @@ No heat-set inserts, nuts or washers are needed.
 
 You also need somewhere to run the server: any computer that runs Docker, such as a Raspberry Pi.
 
+## Built with AI
+
+Most of ByteBoard was written with Claude, Anthropic's AI model. It's had security reviews and is in daily use,
+but it hasn't had an independent audit, so do your own due diligence before relying on it;
+[AI_DISCLOSURE.md](AI_DISCLOSURE.md) explains what was checked and what wasn't.
+
 ## Licence
 
 ByteBoard is licensed under the [Apache License 2.0](LICENSE).
