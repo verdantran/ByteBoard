@@ -103,8 +103,8 @@ The board's accelerometer (an LIS3DH) lets the display know which way up it
 is. In the ByteBoard dashboard, under Settings → Devices → Options, a paired
 device can be set to auto-rotate, or locked the usual way up or upside down.
 With auto-rotate, turn the display over and the picture follows after about a
-second; lying flat or on its side, it stays as it was. Upside down, the UP and
-DOWN buttons swap, so the one on top still skips.
+second; lying flat or on its side, it stays as it was. The buttons keep their
+jobs whichever way up the picture is.
 
 `accel` in a serial monitor prints the mode, which way up the picture is, and
 a reading from the accelerometer.

@@ -4,13 +4,16 @@
 // Modified by ByteBoard contributors, 2026: pinned-certificate HTTPS, device token and identity headers, 204 replies; reusable connections
 // Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
 // Modified by ByteBoard contributors, 2026: report which way up the picture is
+// Modified by ByteBoard contributors, 2026: log free memory and the WiFi signal when the server can't be reached
 
 #include <esp_crt_bundle.h>
+#include <esp_heap_caps.h>
 #include <esp_http_client.h>
 #include <esp_log.h>
 #include <esp_netif.h>
 #include <esp_system.h>
 #include <esp_tls.h>
+#include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <stdbool.h>
@@ -195,6 +198,18 @@ static esp_err_t _httpCallback(esp_http_client_event_t* event) {
   return err;
 }
 
+// What a failed request most often comes down to: no internal memory left
+// for the network, or no WiFi.
+static void log_failure_state(void) {
+  wifi_ap_record_t ap;
+  bool up = esp_wifi_sta_get_ap_info(&ap) == ESP_OK;
+  ESP_LOGE(TAG, "internal memory: %u free, %u largest block, %u at lowest; WiFi: %s %d dBm",
+           (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+           (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+           up ? "connected" : "not connected", up ? ap.rssi : 0);
+}
+
 int remote_request(const struct remote_request* req,
                    struct remote_response* resp) {
   resp->status = 0;
@@ -261,6 +276,7 @@ int remote_request(const struct remote_request* req,
   esp_err_t err = esp_http_client_perform(http);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "couldn't reach %s: %s", req->url, esp_err_to_name(err));
+    log_failure_state();
     free(state.buf);  // NULL if the callback already freed it
     esp_http_client_cleanup(http);
     return 1;
@@ -366,6 +382,7 @@ int remote_session_request(struct remote_session* s,
   esp_err_t err = esp_http_client_perform(s->http);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "couldn't reach %s: %s", req->url, esp_err_to_name(err));
+    log_failure_state();
     free(s->state.buf);  // NULL if the callback already freed it
     session_reset(s);    // start afresh next time
     return 1;
