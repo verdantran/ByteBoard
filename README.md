@@ -3,6 +3,8 @@
 A 64×32 LED matrix display you build and run yourself: a server that renders apps for it, a dashboard to
 control it, firmware for the board that drives the panel, and a printable enclosure.
 
+![A ByteBoard on a shelf, showing the time in its printed case](docs/assets/byteboard.jpg)
+
 | Folder | What it is |
 |---|---|
 | [`server/`](server) | The server and dashboard. A Go API that renders [pixlet](https://github.com/tronbyt/pixlet) apps (`.star` files) to WebP, and a Svelte dashboard for choosing what the matrix shows. Runs in Docker. |
