@@ -11,6 +11,8 @@ One repository for a 64×32 LED matrix display. Read the CLAUDE.md in the folder
   (test pieces) are not kept.
 - `docs/`: contributing, support, security and code of conduct, for the whole repository.
 - `.github/workflows/firmware.yaml`: builds the firmware when `firmware/` changes.
+- `.github/workflows/firmware-release.yaml`: a tag `firmware-v1.2.3` builds, signs and publishes that firmware.
+  The private signing key exists only as the repository secret `FIRMWARE_SIGNING_KEY`; never commit it.
 
 ## Rules for the whole repository
 

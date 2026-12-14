@@ -7,6 +7,8 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <freertos/timers.h>
+#include <mbedtls/base64.h>
+#include <mbedtls/pk.h>
 #include <mbedtls/sha256.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,6 +42,7 @@ static struct {
   const struct device_config *cfg;
   int size;
   char sha256[65];
+  char sig[160];  // base64; "" if the image isn't signed
 } s_job;
 
 // arduino-esp32 would otherwise accept a new firmware the moment it starts.
@@ -118,6 +121,35 @@ static void fail(const char *why) {
   gfx_overlay_show(draw, RESULT_MS);
 }
 
+// Whether the image whose SHA-256 is sum may be installed, going by its
+// signature. Returns NULL if so, or why not.
+static const char *check_signature(const unsigned char sum[32]) {
+  if (s_job.sig[0] == '\0') {
+    if (BYTEBOARD_SIGNED_ONLY) return "not signed";
+    ESP_LOGW(TAG, "The image isn't signed; this build accepts that");
+    return NULL;
+  }
+  static const char key[] = BYTEBOARD_RELEASE_KEY;
+  unsigned char sig[100];
+  size_t sig_len = 0;
+  if (mbedtls_base64_decode(sig, sizeof(sig), &sig_len, (const unsigned char *)s_job.sig,
+                            strlen(s_job.sig)) != 0) {
+    return "bad signature";
+  }
+  mbedtls_pk_context pk;
+  mbedtls_pk_init(&pk);
+  // The length passed for a PEM key includes its closing zero.
+  int err = mbedtls_pk_parse_public_key(&pk, (const unsigned char *)key, sizeof(key));
+  if (err == 0) err = mbedtls_pk_verify(&pk, MBEDTLS_MD_SHA256, sum, 32, sig, sig_len);
+  mbedtls_pk_free(&pk);
+  if (err != 0) {
+    ESP_LOGE(TAG, "Signature check failed (mbedtls -0x%x)", -err);
+    return "bad signature";
+  }
+  ESP_LOGI(TAG, "The image is signed with the release key");
+  return NULL;
+}
+
 // Downloads the image into part. Returns NULL on success, or why it failed
 // (as it should read on the panel).
 static const char *download(const esp_partition_t *part) {
@@ -193,6 +225,7 @@ static const char *download(const esp_partition_t *part) {
     for (int i = 0; i < 32; i++) snprintf(&hex[i * 2], 3, "%02x", sum[i]);
     if (strcasecmp(hex, s_job.sha256) != 0) why = "check failed";
   }
+  if (why == NULL) why = check_signature(sum);
   if (why != NULL) {
     if (begun) esp_ota_abort(ota);
     return why;
@@ -229,7 +262,7 @@ static void ota_task(void *arg) {
 }
 
 void ota_start(const struct device_config *cfg, const char *version, int size,
-               const char *sha256) {
+               const char *sha256, const char *sig) {
   if (ota_busy()) return;
   if (cfg == NULL || version == NULL || sha256 == NULL || strlen(sha256) != 64) {
     ESP_LOGE(TAG, "The server's update is missing details");
@@ -238,6 +271,11 @@ void ota_start(const struct device_config *cfg, const char *version, int size,
   s_job.cfg = cfg;
   s_job.size = size;
   snprintf(s_job.sha256, sizeof(s_job.sha256), "%s", sha256);
+  if (sig != NULL && strlen(sig) >= sizeof(s_job.sig)) {
+    ESP_LOGE(TAG, "The server's signature is too long");
+    return;
+  }
+  snprintf(s_job.sig, sizeof(s_job.sig), "%s", sig != NULL ? sig : "");
   snprintf(s_version, sizeof(s_version), "%s", version);
   s_percent = 0;
   s_stage = DOWNLOADING;

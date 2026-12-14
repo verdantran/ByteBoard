@@ -297,9 +297,11 @@ static int apply_state(struct remote_session *session, const char *body,
       if (s_have_install && install->valuedouble > s_install) {
         const cJSON *ver = cJSON_GetObjectItemCaseSensitive(up, "version");
         const cJSON *sha = cJSON_GetObjectItemCaseSensitive(up, "sha256");
+        const cJSON *sig = cJSON_GetObjectItemCaseSensitive(up, "sig");
         ota_start(s_cfg, cJSON_IsString(ver) ? ver->valuestring : NULL,
                   json_int(up, "size", 0, 0, 16 << 20),
-                  cJSON_IsString(sha) ? sha->valuestring : NULL);
+                  cJSON_IsString(sha) ? sha->valuestring : NULL,
+                  cJSON_IsString(sig) ? sig->valuestring : NULL);
       }
       s_install = install->valuedouble;
       s_have_install = true;

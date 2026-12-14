@@ -165,14 +165,16 @@ letter, edit `tools/gen_font.py` and run it to rewrite `src/font.c`.
 
 ## Updates over the air
 A paired device can take new firmware from its ByteBoard server, with no USB
-cable. Upload a `firmware.bin` in the dashboard under Settings → Devices.
+cable. The server fetches releases from GitHub by itself; you can also
+upload a `firmware.bin` in the dashboard under Settings → Devices.
 
 - When the server holds a newer release than the device runs, the panel shows
   a yellow corner with an up arrow at its top right. It can be hidden for a
   day from the dashboard.
 - Installing is always started by a person, from the dashboard. The panel
   shows a progress card, the board writes the image to its spare app
-  partition, checks it against the SHA-256 the server gave, and restarts. The
+  partition, checks it against the SHA-256 the server gave and its
+  signature, and restarts. The
   buttons do nothing meanwhile.
 - A power cut during the download does no harm: the running firmware is not
   touched until the new image is complete and checked.
@@ -190,7 +192,23 @@ device on a development build is never prompted. `BYTEBOARD_VERSION=1.2.3 pio
 run` sets the version by hand. The image to upload is
 `.pio/build/adafruit_matrixportal_esp32s3/firmware.bin`.
 
-Images are not signed: the device trusts what its paired server sends.
+**Releases.** Pushing a tag like `firmware-v1.2.3` makes GitHub build that
+version, sign it, and publish it as a release
+(`.github/workflows/firmware-release.yaml`). ByteBoard servers find releases
+by themselves and offer them to their devices.
+
+**Signatures.** A release is signed with the project's release key; the
+public half is `release_key.pub` and is built into every firmware. Release
+firmware installs only an image with a good signature, so nothing but a
+ByteBoard release can replace it over the air. Firmware you build yourself
+checks a signature when there is one, and also accepts unsigned images from
+the server it is paired with. To publish releases from a fork, make your own
+key (`openssl ecparam -name prime256v1 -genkey -noout`), put its public half
+in `release_key.pub` and in the server's `builtin/firmware_release_key.pub`,
+and its private half in the repository secret `FIRMWARE_SIGNING_KEY`.
+
+What a release image contains, and under which licences, is in
+`THIRD_PARTY.md`.
 
 ## Brightness
 If the image URL's response includes an `X-Brightness` header (a whole number

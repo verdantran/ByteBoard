@@ -48,7 +48,7 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 ## Layout
 
 - `main.go`: env config (`PORT`, `TLS_PORT`, `STAR_MODULES_DIR`, `PIXLET_BIN`, `RENDER_TIMEOUT`, `ADMIN_PASSWORD`,
-  `DATA_DIR`, `DEVICE_ALLOW_HTTP`, `GITHUB_TOKEN`), the HTTP and HTTPS listeners, and the dashboard's security headers (CSP).
+  `DATA_DIR`, `DEVICE_ALLOW_HTTP`, `GITHUB_TOKEN`, `FIRMWARE_REPO`), the HTTP and HTTPS listeners, and the dashboard's security headers (CSP).
 - `tls.go`: the server's self-signed certificate, created once in `DATA_DIR/tls/`. Devices pin it, so never
   regenerate or rotate it automatically.
 - `devices.go`: paired devices (token hashes in `devices.json`), the `/api/device/events` long-poll and `/api/device/next`.
@@ -59,6 +59,9 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `firmware.go`: the firmware image offered to paired devices (`firmware.json` and `firmware/firmware.bin`), which
   devices are behind it, the snoozed prompts and the install request. Version numbers are compared in
   `versionNewer`; a build whose version isn't `X.Y.Z` is never prompted.
+- `releases.go`: the daily check of the project's GitHub releases for signed firmware (`FIRMWARE_REPO`). The
+  release key's public half is `builtin/firmware_release_key.pub`, and must be the same file as
+  `../firmware/release_key.pub` (a test checks). Never store a release whose signature doesn't verify.
 - `buttons.go`: what each device's Down button does, the press endpoint, pause, the brightness override, and the
   guest WiFi code relay. The WiFi code must never be written to disk, logged, or returned to the dashboard.
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
@@ -103,10 +106,11 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
   - `GET /api/device/wifi-code`: one-time `{"id", "name", "ssid", "password"}` (`name`: up to 10 ASCII characters to show beside the QR code) or `{"id", "clear": true}`; `204` if none.
     The firmware asks over its open events connection (it lacks the memory for another TLS handshake), and
     deletes its stored code by itself when neither button action is `wifi`, then reports `none`.
-  - The events reply carries `"update": {"version", "size", "sha256", "prompt", "install"}` while the stored
+  - The events reply carries `"update": {"version", "size", "sha256", "sig", "prompt", "install"}` while the stored
     firmware isn't the version the device reports. `prompt` shows or hides the corner prompt; a rise in `install`
     (the first value seen is a baseline) means download `GET /api/device/firmware` now, check it against `sha256`,
-    and restart into it. The server finds the version in an uploaded image by the text
+    and restart into it. `sig` (base64, absent if the image isn't signed) is the release key's ECDSA P-256
+    signature of the image's SHA-256; release firmware refuses an image without a good one. The server finds the version in an uploaded image by the text
     `ByteBoard-firmware-version:` (`firmwareMarker` here, `s_version_marker` in `firmware/src/main.c`).
   - The device adds `X-Screen: on|off`, `X-Flipped: 0|1` and `X-Wifi-Code: <id>|usb|none` to every request; the dashboard's
     "saved" depends on seeing that id come back.

@@ -92,6 +92,9 @@ type Server struct {
 	firmwareImage []byte               // the image itself
 	snoozed       map[string]time.Time // device ID -> when its update prompt comes back
 	install       map[string]int64     // device ID -> times an install was asked for
+	releases      releaseState         // the checks for releases on GitHub (releases.go)
+	releaseMu     sync.Mutex           // one check at a time
+	firmwareRepo  string               // owner/repo whose releases are fetched
 
 	previewSem chan struct{} // limits concurrent preview renders
 
@@ -110,8 +113,12 @@ func WithStore(st *Store) Option               { return func(s *Server) { s.stor
 func WithGitHub(g *GitHub) Option              { return func(s *Server) { s.github = g } }
 func WithRenderTimeout(d time.Duration) Option { return func(s *Server) { s.renderTimeout = d } }
 func WithClock(now func() time.Time) Option    { return func(s *Server) { s.now = now } }
-func WithTLS(info TLSInfo) Option              { return func(s *Server) { s.tls = &info } }
-func WithExecuteGap(d time.Duration) Option    { return func(s *Server) { s.executeGap = d } }
+
+// WithFirmwareRepo sets the GitHub repository firmware releases come from.
+func WithFirmwareRepo(repo string) Option { return func(s *Server) { s.firmwareRepo = repo } }
+
+func WithTLS(info TLSInfo) Option           { return func(s *Server) { s.tls = &info } }
+func WithExecuteGap(d time.Duration) Option { return func(s *Server) { s.executeGap = d } }
 
 // WithDeviceAllowHTTP lets devices use plain HTTP, e.g. behind a reverse
 // proxy that terminates TLS. Without it device endpoints need HTTPS.
@@ -142,6 +149,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		deviceAdvance: map[string]int64{},
 		snoozed:       map[string]time.Time{},
 		install:       map[string]int64{},
+		firmwareRepo:  defaultFirmwareRepo,
 		lastServed:    map[string]*Frame{},
 	}
 	for _, o := range opts {
@@ -577,6 +585,8 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("GET /api/firmware", auth.Require(s.handleGetFirmware))
 	mux.HandleFunc("PUT /api/firmware", auth.Require(s.handlePutFirmware))
 	mux.HandleFunc("DELETE /api/firmware", auth.Require(s.handleDeleteFirmware))
+	mux.HandleFunc("POST /api/firmware/check", auth.Require(s.handleCheckFirmware))
+	mux.HandleFunc("PUT /api/firmware/releases", auth.Require(s.handlePutReleases))
 	mux.HandleFunc("POST /api/devices/{id}/update", auth.Require(s.handleDeviceUpdate))
 
 	// Sign-in.

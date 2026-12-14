@@ -39,7 +39,7 @@ func main() {
 	}
 
 	tlsPort := env("TLS_PORT", "3443")
-	opts := []Option{WithRenderTimeout(timeout), WithExecuteGap(executeGap), WithDeviceAllowHTTP(os.Getenv("DEVICE_ALLOW_HTTP") == "1")}
+	opts := []Option{WithRenderTimeout(timeout), WithFirmwareRepo(env("FIRMWARE_REPO", defaultFirmwareRepo)), WithExecuteGap(executeGap), WithDeviceAllowHTTP(os.Getenv("DEVICE_ALLOW_HTTP") == "1")}
 	var tlsCert *tls.Certificate
 	if dataDir := env("DATA_DIR", "data"); dataDir != "off" {
 		if store, err := OpenStore(dataDir); err != nil {
@@ -106,6 +106,8 @@ func main() {
 			TLSConfig:         &tls.Config{Certificates: []tls.Certificate{*tlsCert}, MinVersion: tls.VersionTLS12},
 		}
 	}
+
+	go srv.WatchReleases(ctx)
 
 	// Apps that failed are tried again now and then (see retryDelay).
 	go func() {
