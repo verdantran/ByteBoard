@@ -151,6 +151,9 @@ type deviceEvent struct {
 	Orientation string `json:"orientation"`
 	Wake        int64  `json:"wake"`               // changes when the dashboard turns the panel back on
 	WifiCode    string `json:"wifiCode,omitempty"` // "pending": collect it from /api/device/wifi-code
+	// Update is there while the stored firmware isn't what the device runs
+	// (firmware.go).
+	Update *eventUpdate `json:"update,omitempty"`
 }
 
 func (s *Server) deviceEvent(id string, state DeviceState) deviceEvent {
@@ -169,6 +172,7 @@ func (s *Server) deviceEvent(id string, state DeviceState) deviceEvent {
 	if p := s.pendingWifi[id]; p != nil && s.now().Before(p.expires) {
 		ev.WifiCode = "pending"
 	}
+	ev.Update = s.eventUpdateLocked(id)
 	return ev
 }
 
@@ -187,7 +191,7 @@ func (s *Server) bumpDevices() {
 // title (at most nine characters) over one or two rows of ten characters.
 // The device draws the card and picks its colour from the symbol.
 type buttonReply struct {
-	Icon  string `json:"icon,omitempty"` // info, ok, warn, wifi, pause, play, back, list, sun, moon, timer or heart
+	Icon  string `json:"icon,omitempty"` // info, ok, warn, wifi, pause, play, back, list, sun, moon, timer, heart or update
 	Title string `json:"title,omitempty"`
 	Text  string `json:"text,omitempty"`
 	Level *int   `json:"level,omitempty"` // 0 to 100: drawn as a meter under the text
@@ -421,9 +425,29 @@ func (s *Server) handlePutButtons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.devices = next
+	s.dropButtonStateLocked()
 	s.mu.Unlock()
 	s.bumpDevices()
 	writeJSON(w, b)
+}
+
+// dropButtonStateLocked undoes what a button left behind once no button can
+// undo it: a pause when no device has a pause button any more, and a
+// brightness or night mode chosen from a button likewise. Caller holds s.mu.
+func (s *Server) dropButtonStateLocked() {
+	has := func(action string) bool {
+		return slices.ContainsFunc(s.devices, func(d Device) bool {
+			return d.Buttons.Short.Action == action || d.Buttons.Long.Action == action
+		})
+	}
+	if s.paused && !has("pause") {
+		s.paused = false
+		slog.Info("playback resumed: no button pauses any more")
+	}
+	if o := s.override; o != nil && (o.Kind == "button" && !has("brightness") || o.Kind == "night" && !has("night")) {
+		s.override = nil
+		slog.Info("brightness back to the schedule: no button sets it any more")
+	}
 }
 
 // orientations are the ways up a device can be told to draw.

@@ -107,6 +107,8 @@ type deviceView struct {
 	// Orientation is the setting; Flipped is which way up it is drawing now.
 	Orientation string `json:"orientation"`
 	Flipped     bool   `json:"flipped"`
+	// Update is there when the stored firmware isn't what the device runs.
+	Update *deviceUpdate `json:"update,omitempty"`
 }
 
 func hashToken(token string) string {
@@ -351,6 +353,7 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			v.ScreenOff = st.ScreenOff
 			v.Flipped = st.Flipped
 			v.WifiCode = st.WifiCode != "" && st.WifiCode != "none"
+			v.Update = s.deviceUpdateLocked(d.ID)
 		}
 		out = append(out, v)
 	}
@@ -430,6 +433,9 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	delete(s.deviceAdvance, id)
 	delete(s.wake, id)
 	delete(s.lastPress, id)
+	delete(s.install, id)
+	s.dropButtonStateLocked()
+	delete(s.snoozed, id)
 	w.WriteHeader(http.StatusNoContent)
 }
 

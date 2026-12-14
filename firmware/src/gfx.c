@@ -9,6 +9,7 @@
 // Modified by ByteBoard contributors, 2026: both images keep playing during a transition
 // Modified by ByteBoard contributors, 2026: images are held in external memory, leaving internal memory for TLS
 // Modified by ByteBoard contributors, 2026: no frame is held longer than GFX_FRAME_MAX_MS, whatever the image says
+// Modified by ByteBoard contributors, 2026: a prompt in the corner when a firmware update is waiting
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -285,6 +286,7 @@ void gfx_flip(bool flipped) {
 }
 
 static void show(const uint8_t *rgb);
+static void push(const uint8_t *rgb);
 struct incoming;
 static void transition_to(uint8_t *to, struct incoming *in);
 
@@ -304,7 +306,7 @@ static void flip_if_asked(void) {
     TickType_t elapsed = xTaskGetTickCount() - start;
     if (elapsed >= span) break;
     effects_spin(s_shown, (float)elapsed / span, s_mix);
-    display_draw(s_mix, W, H, 3, 0, 1, 2);
+    push(s_mix);
     xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_TRANSITION_FRAME_MS));
   }
   // Drawn the new way up, the same picture is exactly where the turn ended.
@@ -435,8 +437,46 @@ int gfx_update_ex(const void *webp, size_t len, bool immediate) {
 
 void gfx_shutdown() { display_shutdown(); }
 
+// --- the update prompt
+
+#define BADGE 12  // the corner's two short sides, in dots
+
+static volatile bool s_badge;
+static uint8_t *s_badged;  // a frame with the prompt drawn on, made when first needed
+
+void gfx_set_badge(bool on) { s_badge = on; }
+
+// The arrow, as columns from the right edge for each row from the top.
+static bool badge_arrow(int from_right, int y) {
+  int off = from_right - 5;  // the arrow's middle column
+  if (off < 0) off = -off;
+  if (y >= 1 && y <= 3) return off <= y - 1;  // the head: 1, 3 then 5 wide
+  return y >= 4 && y <= 6 && off == 0;        // the shaft
+}
+
+// Sends a frame to the panel, with the update prompt over its top right
+// corner if one is due. rgb itself is left as it is.
+static void push(const uint8_t *rgb) {
+  if (s_badge && s_badged == NULL) s_badged = image_alloc(EFFECTS_FRAME_BYTES);
+  if (!s_badge || s_badged == NULL) {
+    display_draw(rgb, W, H, 3, 0, 1, 2);
+    return;
+  }
+  memcpy(s_badged, rgb, EFFECTS_FRAME_BYTES);
+  for (int y = 0; y < BADGE; y++) {
+    for (int r = 1; r <= BADGE - y; r++) {  // r: columns from the right edge
+      uint8_t *o = &s_badged[(y * W + (W - r)) * 3];
+      bool ink = badge_arrow(r, y);
+      o[0] = ink ? 0 : 255;
+      o[1] = ink ? 0 : 200;
+      o[2] = 0;
+    }
+  }
+  display_draw(s_badged, W, H, 3, 0, 1, 2);
+}
+
 static void show(const uint8_t *rgb) {
-  display_draw(rgb, W, H, 3, 0, 1, 2);
+  push(rgb);
   if (rgb != s_shown) {
     memcpy(s_shown, rgb, EFFECTS_FRAME_BYTES);
   }
@@ -569,7 +609,7 @@ static void transition_to(uint8_t *to, struct incoming *in) {
       }
     }
     effects_transition(kind, from, to, (float)elapsed / span, s_mix);
-    display_draw(s_mix, W, H, 3, 0, 1, 2);  // s_shown stays as it was
+    push(s_mix);  // s_shown stays as it was
     xTaskDelayUntil(&tick, pdMS_TO_TICKS(GFX_TRANSITION_FRAME_MS));
   }
   out_drop();

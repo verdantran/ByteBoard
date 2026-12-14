@@ -87,6 +87,12 @@ type Server struct {
 	deviceAdvance map[string]int64  // device ID -> added to the "advance" it is sent
 	lastServed    map[string]*Frame // device ID -> the rotation's frame it last fetched
 
+	// Firmware updates (firmware.go).
+	firmware      *Firmware            // the stored image's details, or nil
+	firmwareImage []byte               // the image itself
+	snoozed       map[string]time.Time // device ID -> when its update prompt comes back
+	install       map[string]int64     // device ID -> times an install was asked for
+
 	previewSem chan struct{} // limits concurrent preview renders
 
 	// The legacy endpoint needs no sign-in, so it renders at most once per
@@ -134,6 +140,8 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		pendingWifi:   map[string]*pendingWifi{},
 		reacting:      map[string]*activeReaction{},
 		deviceAdvance: map[string]int64{},
+		snoozed:       map[string]time.Time{},
+		install:       map[string]int64{},
 		lastServed:    map[string]*Frame{},
 	}
 	for _, o := range opts {
@@ -161,6 +169,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		} else {
 			s.devices = ds
 		}
+		s.loadFirmware()
 	}
 	if err := s.Rescan(); err != nil {
 		return nil, err
@@ -562,6 +571,13 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("GET /api/device/next", s.requireDevice(s.handleDeviceNext))
 	mux.HandleFunc("POST /api/device/button", s.requireDevice(s.handleDeviceButton))
 	mux.HandleFunc("GET /api/device/wifi-code", s.requireDevice(s.handleDeviceWifiCode))
+	mux.HandleFunc("GET /api/device/firmware", s.requireDevice(s.handleDeviceFirmware))
+
+	// Firmware updates (firmware.go).
+	mux.HandleFunc("GET /api/firmware", auth.Require(s.handleGetFirmware))
+	mux.HandleFunc("PUT /api/firmware", auth.Require(s.handlePutFirmware))
+	mux.HandleFunc("DELETE /api/firmware", auth.Require(s.handleDeleteFirmware))
+	mux.HandleFunc("POST /api/devices/{id}/update", auth.Require(s.handleDeviceUpdate))
 
 	// Sign-in.
 	mux.HandleFunc("POST /api/login", auth.handleLogin)

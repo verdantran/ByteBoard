@@ -6,6 +6,7 @@
 // Modified by ByteBoard contributors, 2026: pairing animation on the first start after pairing
 // Modified by ByteBoard contributors, 2026: buttons; an unpaired device fetches the next image when UP is pressed
 // Modified by ByteBoard contributors, 2026: picture orientation from the accelerometer
+// Modified by ByteBoard contributors, 2026: firmware updates over the air; the version is findable in the image
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -28,6 +29,7 @@
 #include "gfx.h"
 #include "remote.h"
 #include "sdkconfig.h"
+#include "ota.h"
 #include "version.h"
 #include "wifi.h"
 
@@ -43,8 +45,14 @@ static void skip_now(void) {
   if (s_poll_task != NULL) xTaskNotifyGive(s_poll_task);
 }
 
+// The server reads the version out of a firmware image by looking for this
+// text (server/firmware.go).
+static const char s_version_marker[] __attribute__((used)) =
+    "ByteBoard-firmware-version:" BYTEBOARD_VERSION;
+
 void app_main(void) {
-  ESP_LOGI(TAG, "ByteBoard firmware %s", BYTEBOARD_VERSION);
+  ESP_LOGI(TAG, "%s", s_version_marker);
+  ota_boot_check();
 
   // Setup the device flash storage.
   if (flash_initialize()) {

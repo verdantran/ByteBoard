@@ -22,6 +22,7 @@ enum card_icon {
   CARD_MOON,
   CARD_TIMER,
   CARD_HEART,
+  CARD_UPDATE,
 };
 
 #define CARD_COLS 10       // characters in a row of text

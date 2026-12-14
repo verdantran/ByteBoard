@@ -31,6 +31,10 @@
   let pairWatch = 0;
   let tokenDlg, tokenInput, pairInput = $state();
   let buttonsDlg;
+  let firmware = $state(undefined); // the image the server holds: null if none
+  let uploading = $state(false);
+  let installing = $state({});      // device id -> an install was just asked for
+  let firmwareFile = $state();
 
   const label = (pct) => (pct === 0 ? 'Off' : pct + '%');
   const dirty = $derived(!!v && JSON.stringify(v) !== JSON.stringify(saved));
@@ -58,10 +62,61 @@
       try { tls = await api('/api/device/tls'); } catch (e) { tls = { error: e.message }; }
     }
     try { devices = await api('/api/devices'); } catch { /* keep the last list */ }
+    try { firmware = (await api('/api/firmware')).firmware; } catch { /* keep the last */ }
   }
 
+  // --- firmware updates
+
+  async function uploadFirmware(e) {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    uploading = true;
+    try {
+      firmware = (await api('/api/firmware', { method: 'PUT', body: file })).firmware;
+      toast(`Firmware ${firmware.version} is ready to install`);
+      loadDevices();
+    } catch (err) {
+      toast(err.message, { bad: true });
+    } finally {
+      uploading = false;
+    }
+  }
+
+  async function removeFirmware() {
+    try {
+      await api('/api/firmware', { method: 'DELETE' });
+      firmware = null;
+      loadDevices();
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+  }
+
+  async function updateDevice(d, action) {
+    if (action === 'install' && !confirm(`Install firmware ${d.update.version} on ${d.name}? It takes about a minute and the matrix restarts. Keep it plugged in.`)) return;
+    try {
+      await api(`/api/devices/${encodeURIComponent(d.id)}/update`, { method: 'POST', json: { action } });
+      if (action === 'install') {
+        installing = { ...installing, [d.id]: true };
+        setTimeout(() => { installing = { ...installing, [d.id]: false }; }, 180000);
+        toast(`${d.name} is installing firmware ${d.update.version}`);
+      } else {
+        toast(action === 'snooze' ? `${d.name} won’t ask again until tomorrow` : `${d.name} will show the prompt again`);
+      }
+      loadDevices();
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+  }
+
+  const updateText = (d) => (installing[d.id] ? `Installing firmware ${d.update.version}…`
+    : d.update.newer ? `Firmware ${d.update.version} is available`
+    : `This server holds firmware ${d.update.version}`);
+  const untilText = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+
   const deviceState = (d) => (!d.lastSeen ? 'Not connected yet'
-    : d.online ? (d.screenOff ? 'Online · screen off' : d.flipped ? 'Online · upside down' : d.inSync ? 'Online · up to date' : 'Online · updating')
+    : d.online ? (d.screenOff ? 'Online · screen off' : d.flipped ? 'Online · upside down' : d.inSync ? (d.update?.newer ? 'Online' : 'Online · up to date') : 'Online · updating')
     : 'Offline · last seen ' + fmtAgo(d.lastSeen));
 
   async function wakeDevice(d) {
@@ -331,9 +386,22 @@
             <strong style="overflow-wrap: anywhere">{d.name}</strong>
             <span class="muted" style="font-size: 13px">{deviceState(d)}</span>
             {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
+            {#if d.update}
+              <span style="font-size: 13px">{updateText(d)}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
+            {/if}
           </span>
         </span>
         <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
+          {#if d.update && !installing[d.id]}
+            <button class="btn small primary" type="button" disabled={!d.online} onclick={() => updateDevice(d, 'install')}>Install update</button>
+            {#if d.update.newer}
+              {#if d.update.snoozedUntil}
+                <button class="btn small" type="button" onclick={() => updateDevice(d, 'remind')}>Show prompt</button>
+              {:else}
+                <button class="btn small" type="button" onclick={() => updateDevice(d, 'snooze')}>Remind me tomorrow</button>
+              {/if}
+            {/if}
+          {/if}
           {#if d.online && d.screenOff}<button class="btn small" type="button" onclick={() => wakeDevice(d)}>Turn screen on</button>{/if}
           <button class="btn small" type="button" onclick={() => buttonsDlg.open(d)}>Options</button>
           <button class="btn small danger" type="button" onclick={() => removeDevice(d)}>Remove</button>
@@ -343,6 +411,22 @@
       {#if devices}<span class="muted" style="font-size: 14px">No paired devices yet. Unpaired matrices can still connect over plain HTTP.</span>{/if}
     {/each}
   </div>
+  {#if firmware !== undefined}
+    <div class="row" style="align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 1rem">
+      <span class="stack" style="gap: 2px; min-width: 0">
+        <strong>Firmware updates</strong>
+        <span class="muted" style="font-size: 13px">
+          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span>, added {fmtAgo(firmware.addedAt)}. Paired devices on an older release show a prompt; nothing installs until you say so.
+          {:else}Upload a <span class="mono">firmware.bin</span> to offer it to paired devices over the air.{/if}
+        </span>
+      </span>
+      <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
+        <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
+        <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Replace' : 'Upload firmware'}</span></button>
+        {#if firmware}<button class="btn small danger" type="button" onclick={removeFirmware}>Remove</button>{/if}
+      </span>
+    </div>
+  {/if}
   {#if tls}
     <div class="notice info" style="flex-direction: column; gap: .4rem">
       {#if tls.error}

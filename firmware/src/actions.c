@@ -16,6 +16,7 @@
 #include "display.h"
 #include "gfx.h"
 #include "remote.h"
+#include "ota.h"
 #include "version.h"
 #include "wifi_page.h"
 
@@ -49,6 +50,7 @@ static struct button_config s_buttons;
 static volatile bool s_screen_off;
 static volatile bool s_wake_pending;
 static volatile int s_guest_note;  // 1: a code was just saved, 2: removed
+static volatile bool s_buttons_note;  // new button settings just arrived
 
 // --- what the overlays draw. Filled in by our task before the overlay is
 // shown, and only read by the graphics task after that.
@@ -323,6 +325,7 @@ static void run(const char *press, const char *action, int minutes) {
 }
 
 static void handle(enum button_event e) {
+  if (ota_busy()) return;  // the update owns the panel until the restart
   // With the panel off, a press only brings it back.
   if (s_screen_off) {
     ESP_LOGI(TAG, "Press: panel back on");
@@ -361,6 +364,10 @@ static void actions_task(void *arg) {
       s_guest_note = 0;
       notice(CARD_OK, "WIFI", note == 1 ? "code saved" : "code removed", -1, 2500);
     }
+    if (s_buttons_note) {
+      s_buttons_note = false;
+      notice(CARD_OK, "BUTTON", "settings saved", -1, 2000);
+    }
     // The code on the WiFi page holds the password: wipe it once the page
     // has gone.
     if (s_wifi_page_used && gfx_overlay_current() != draw_wifi) {
@@ -393,6 +400,8 @@ void actions_set_buttons(const struct button_config *buttons) {
            buttons->long_press[0] ? buttons->long_press : "none");
   if (config_save_buttons(buttons)) {
     ESP_LOGE(TAG, "Could not save the button actions");
+  } else {
+    s_buttons_note = true;  // shown by the actions task
   }
   // Once neither press shows the guest WiFi code there is no reason to keep
   // it: taking the action away removes the code from the device.

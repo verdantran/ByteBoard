@@ -46,6 +46,18 @@ Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
 Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. The buttons keep their jobs whichever way up the picture is. Lying flat, the matrix keeps the way it last was.
 
+### Firmware updates
+
+A paired matrix can be updated over the air. Under Settings → Devices, upload a `firmware.bin` (from a firmware build; see the firmware readme). The server reads the version out of the image and checks it is ByteBoard firmware for the right chip. It keeps one image, in `DATA_DIR/firmware/`.
+
+- A matrix running an older numbered release shows a prompt on its panel: a yellow corner with an up arrow. **Remind me tomorrow** hides it for 24 hours.
+- Nothing installs by itself. **Install update** makes the matrix download the image over its paired connection, check it against the SHA-256 the server gave, and restart into it. It takes about a minute.
+- After the restart the new firmware must reach the server within five minutes, or the matrix goes back to the version it had.
+- A matrix on a development build (its version is a commit, not a number) is never prompted, but Install update is still there.
+- The matrix trusts the image because it comes from the server it is paired with. Images are not signed, so only upload firmware you built or trust.
+
+The first firmware that can do this has to be flashed over USB once.
+
 ### Reactions
 
 The **React** page (`/react`, signed in) is made for a phone: a grid of tiles, each of which flashes something up on one paired matrix for a few seconds. A reaction interrupts whatever is playing at once, and when its time is up the matrix goes back to what it was playing. If you have more than one matrix, the page lets you choose which one to send to and remembers the choice.
@@ -125,9 +137,14 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"name", "ssid", "password"}` (printable ASCII; `name` is the up-to-10-character label shown beside the QR code, default "Guest WiFi") sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
 | PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |
 | POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
+| POST | `/api/devices/{id}/update` | ✓ | `{"action": "install"\|"snooze"\|"remind"}`: install the stored firmware now, hide the matrix's update prompt for 24 hours, or bring it back. `409` if there is no update for it, or it is offline |
+| GET | `/api/firmware` | ✓ | `{"firmware": {"version", "size", "sha256", "addedAt"}}`, or `null` if none is stored |
+| PUT | `/api/firmware` | ✓ | Stores the firmware image in the request body (3 MB at most) as the one to offer |
+| DELETE | `/api/firmware` | ✓ | Removes the stored firmware |
 | PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds or resumes the rotation |
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
 | POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"icon", "title", "text", "level", "ms"}`, the card for the panel to show. `did=` marks a press the matrix handled itself |
+| GET | `/api/device/firmware` | device | The stored firmware image, with `X-Firmware-Version` and `X-Firmware-Sha256`; `404` if none |
 | GET | `/api/device/wifi-code` | device | Hands over a waiting guest WiFi code once: `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none |
 | GET | `/api/device/next` | device | Returns the next image (like `/api/apps/execute`), or a frame queued by skip, show, or message |
 | GET | `/api/sources/catalog?repo=&commit=` | ✓ | Manifest text and auto-categorised tags for every app at a commit. Built once per commit (~15 s for ~900 apps) and cached in `data/catalogs/`. |

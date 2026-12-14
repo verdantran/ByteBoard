@@ -484,3 +484,35 @@ func TestOrientationReachesTheDevice(t *testing.T) {
 		t.Fatalf("devices.json = %s", saved)
 	}
 }
+
+func TestPauseEndsWhenNoButtonPauses(t *testing.T) {
+	s, h, _ := storeServer(t, []string{"a.star", "b.star"})
+	id, token := pair(t, h, "Kitchen")
+	setButtons(t, h, id, `{"short":{"action":"pause"},"long":{"action":"night"}}`)
+	deviceDo(h, "/api/device/next", token, nil)
+	if rec := press(s, h, token, "press=short", nil); rec.Code != http.StatusOK {
+		t.Fatalf("pause press: %d %s", rec.Code, rec.Body)
+	}
+	if rec := press(s, h, token, "press=long", nil); rec.Code != http.StatusOK {
+		t.Fatalf("night press: %d %s", rec.Code, rec.Body)
+	}
+	state := func() (bool, bool) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.paused, s.override != nil
+	}
+	if paused, night := state(); !paused || !night {
+		t.Fatalf("after the presses: paused %v, night %v", paused, night)
+	}
+
+	// Still a pause button: saving other changes leaves the pause alone.
+	setButtons(t, h, id, `{"short":{"action":"pause"},"long":{"action":"status"}}`)
+	if paused, night := state(); !paused || night {
+		t.Fatalf("pause kept, night dropped: paused %v, night %v", paused, night)
+	}
+	// No button can resume it now, so it resumes.
+	setButtons(t, h, id, `{"short":{"action":"screen"},"long":{"action":"status"}}`)
+	if paused, _ := state(); paused {
+		t.Fatal("still paused with no pause button")
+	}
+}
