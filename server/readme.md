@@ -26,6 +26,8 @@ Every installed app lives in your **library**, and by default the matrix cycles 
 
 You can also run a playlist on a **schedule** (for example, tube status and train times on weekdays from 05:00 to 06:00). Click **Edit** on a playlist and enable its schedule to pick days and times. While a schedule is active, the matrix switches to that playlist and returns to what was playing before once it ends. Schedules can also hide their apps from normal rotation outside scheduled hours and set a custom brightness. Times can cross midnight (23:00–01:00 belongs to the day it starts). In the API, schedules are called routines (`/api/routines`); routines created directly via the API with individual apps still run and appear in the dashboard so you can remove them.
 
+To rest an app without losing it, open it and choose **Take out of rotation**. It stays installed with its settings, and you can still show it on request, but it no longer comes up by itself, in any playlist or schedule, until you put it back.
+
 **Settings** let you configure normal brightness and **quiet hours** (a daily time window with its own brightness, where 0% turns the display off). A schedule's custom brightness overrides quiet hours while it runs. Brightness is a percentage of the panel's safe maximum.
 
 The matrix reads its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk firmware smoothly fades to it over two seconds. Set `TZ` so schedules and quiet hours match your local time.
@@ -89,6 +91,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | GET / PUT | `/api/apps/config?id=` | ✓ | Reads or saves an app's config in the data folder |
 | POST | `/api/apps/skip` | ✓ | Advances the matrix to the next app |
 | POST | `/api/apps/show?id=` | ✓ | Shows an app on the matrix right away; rotation continues from there |
+| PUT | `/api/apps/rotation?id=` | ✓ | `{"on": false}` takes an app out of the rotation: it stays installed and can still be shown on request, but never comes up by itself. `{"on": true}` puts it back. `/api/apps` marks such apps `"off": true` |
 | POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB"}` (up to 200 characters, single line) → displays the message immediately (scrolling if needed), then resumes rotation |
 | DELETE | `/api/apps?id=` | ✓ | Removes an app added via GitHub or upload (local apps in `star_modules` can't be removed here) |
 | POST | `/api/rescan` | ✓ | Rescans apps and clears the failed list |
@@ -114,10 +117,10 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
 | GET | `/api/device/tls` | ✓ | `{"port", "fingerprint", "certificate"}` for device pairing |
 | GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
-| GET | `/api/reactions` | ✓ | `{"tiles": [{"id", "kind": "preset"\|"app", "preset", "app", "label", "seconds"}], "presets": [{"id", "name"}]}`: the reactions page's tiles and the built-in animations |
+| GET | `/api/reactions` | ✓ | `{"tiles": [{"id", "kind": "preset"\|"app", "preset", "app", "label", "seconds"}], "presets": [{"id", "name", "v"}]}`: the reactions page's tiles and the built-in animations |
 | PUT | `/api/reactions` | ✓ | `{"tiles": [...]}` replaces the tiles (up to 48; 1 to 30 seconds each) |
 | POST | `/api/reactions/trigger` | ✓ | `{"tile": id, "device": id}` shows a reaction on one connected matrix, then puts back what it was playing. `409` if the matrix is offline |
-| GET | `/api/reactions/presets/{id}` | | A built-in animation as WebP |
+| GET | `/api/reactions/presets/{id}` | | A built-in animation as WebP. `v` from the list above goes on the address as `?v=`, so a redrawn one is fetched afresh |
 | PUT | `/api/devices/{id}/buttons` | ✓ | `{"short": {"action", "app", "playlist", "minutes"}, "long": {…}}` sets what the Down button does. Actions: `none`, `screen`, `wifi`, `timer`, `status`, `pause`, `back`, `favourite` (needs `app`), `playlist` (needs `playlist`), `nextPlaylist`, `name`, `brightness`, `night` |
 | PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"name", "ssid", "password"}` (printable ASCII; `name` is the up-to-10-character label shown beside the QR code, default "Guest WiFi") sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
 | PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |

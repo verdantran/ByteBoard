@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -32,17 +33,33 @@ var reactionFS embed.FS
 
 // presets are the built-in animations, in the order the page offers them.
 var presets = []reactionPreset{
-	{"thumbs-up", "Thumbs up"},
-	{"clap", "Clap"},
-	{"heart", "Heart"},
-	{"laugh", "Laugh"},
-	{"party", "Party"},
-	{"fire", "Fire"},
+	{ID: "thumbs-up", Name: "Thumbs up"},
+	{ID: "clap", Name: "Clap"},
+	{ID: "heart", Name: "Heart"},
+	{ID: "laugh", Name: "Laugh"},
+	{ID: "party", Name: "Party"},
+	{ID: "fire", Name: "Fire"},
 }
 
 type reactionPreset struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// V changes when the drawing does. The page puts it in the image's
+	// address, so a redrawn reaction is never shown from an old copy.
+	V string `json:"v"`
+}
+
+func init() {
+	for i, p := range presets {
+		if img, ok := presetImage(p.ID); ok {
+			presets[i].V = presetTag(img)
+		}
+	}
+}
+
+func presetTag(img []byte) string {
+	sum := sha256.Sum256(img)
+	return hex.EncodeToString(sum[:8])
 }
 
 const (
@@ -185,8 +202,16 @@ func (s *Server) handleReactionPreset(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	// The drawings change between versions of the server, so a browser may
+	// keep one but must ask whether it is still current.
+	etag := `"` + presetTag(img) + `"`
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Cache-Control", "no-cache")
+	if r.Header.Get("If-None-Match") == etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
 	w.Header().Set("Content-Type", "image/webp")
-	w.Header().Set("Cache-Control", "public, max-age=86400")
 	w.Write(img)
 }
 

@@ -23,6 +23,8 @@ type appView struct {
 	Config       json.RawMessage `json:"config"`
 	HasConfig    bool            `json:"hasConfig"`
 	Removable    bool            `json:"removable"`
+	// Off: taken out of the rotation, so it only shows when asked for.
+	Off bool `json:"off,omitempty"`
 	// CodeURL is the app's source on GitHub at the commit installed, for
 	// apps added from a repository.
 	CodeURL string `json:"codeUrl,omitempty"`
@@ -111,6 +113,7 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	for _, m := range s.modules {
 		v := view(m, show)
 		v.CodeURL = code(m.ID)
+		v.Off = s.off[m.ID]
 		out = append(out, v)
 	}
 	s.mu.Unlock()
@@ -162,6 +165,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.Lock()
 	st.InRotation = len(s.modules)
+	for _, m := range s.modules {
+		if s.off[m.ID] {
+			st.InRotation--
+		}
+	}
 	st.Failed = len(s.failed)
 	if s.current != nil {
 		v := view(s.current.Module, show)

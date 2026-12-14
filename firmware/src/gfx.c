@@ -7,7 +7,9 @@
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 // Modified by ByteBoard contributors, 2026: both images keep playing during a transition
+// Modified by ByteBoard contributors, 2026: images are held in external memory, leaving internal memory for TLS
 
+#include <esp_heap_caps.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
@@ -105,7 +107,14 @@ static TickType_t s_play_started = 0;
 static uint8_t s_shown[EFFECTS_FRAME_BYTES];  // what's on the panel now
 static uint8_t s_frame[EFFECTS_FRAME_BYTES];  // next frame to show
 static uint8_t s_mix[EFFECTS_FRAME_BYTES];    // transition output
-static uint8_t s_from[EFFECTS_FRAME_BYTES];   // the outgoing image, during a transition
+static uint8_t *s_from;                       // the outgoing image, during a transition
+
+// Memory for images. Internal memory is short and TLS can use nothing else,
+// so images go in the external memory when the board has it.
+static void *image_alloc(size_t len) {
+  void *p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+  return p != NULL ? p : malloc(len);
+}
 
 // The image that was playing, kept so it carries on moving while the next
 // one arrives through a transition. play_webp hands its decoder over when
@@ -401,7 +410,7 @@ int gfx_update_ex(const void *webp, size_t len, bool immediate) {
 
   // Allocate before freeing so a failed allocation keeps the current image.
   if (_state->buf == NULL || len > _state->len) {
-    void *buf = malloc(len);
+    void *buf = image_alloc(len);
     if (buf == NULL) {
       ESP_LOGE(TAG, "Could not allocate gfx buffer (%d bytes)", len);
       xSemaphoreGive(_state->mutex);
@@ -473,6 +482,8 @@ static void out_keep(WebPAnimDecoder *dec, const void *buf, const WebPAnimInfo *
 static const uint8_t *out_step(TickType_t now, const uint8_t *from) {
   if (s_out.dec == NULL || s_out.count <= 1) return from;
   if ((int32_t)(now - s_out.due) < 0) return from;
+  if (s_from == NULL) s_from = image_alloc(EFFECTS_FRAME_BYTES);
+  if (s_from == NULL) return from;
   if (s_out.frame >= s_out.count) {  // round to the start again
     WebPAnimDecoderReset(s_out.dec);
     s_out.frame = 0;
@@ -702,7 +713,7 @@ static void gfx_loop(void *arg) {
       // reading any more.
       if (s_out.buf != NULL && s_out.buf == prev) out_drop();
       if (_state->len > prev_capacity) {
-        void *buf = malloc(_state->len);
+        void *buf = image_alloc(_state->len);
         if (buf == NULL) {
           ESP_LOGE(TAG, "Could not allocate local gfx buffer (%d bytes)",
                    _state->len);

@@ -158,3 +158,62 @@ func TestMessage(t *testing.T) {
 		t.Fatalf("message in rotation: %v", got)
 	}
 }
+
+func TestAppTakenOutOfRotation(t *testing.T) {
+	now := at(1, "12:00")
+	s, h := routineServer(t, &now)
+	put := func(id, body string, headers map[string]string) int {
+		return do(h, "PUT", "/api/apps/rotation?id="+id, body, headers).Code
+	}
+	if code := put("local/tube.star", `{"on":false}`, nil); code != http.StatusUnauthorized {
+		t.Fatalf("signed out: %d", code)
+	}
+	if code := put("local/nope.star", `{"on":false}`, bearer); code != http.StatusNotFound {
+		t.Fatalf("unknown app: %d", code)
+	}
+	if code := put("local/tube.star", `{}`, bearer); code != http.StatusBadRequest {
+		t.Fatalf("no value: %d", code)
+	}
+	if code := put("local/tube.star", `{"on":false}`, bearer); code != http.StatusNoContent {
+		t.Fatalf("take out: %d", code)
+	}
+	// It no longer comes up, but is still installed and listed as out.
+	if got := renders(t, h, 6); len(got) != 2 || got["Tube"] != 0 {
+		t.Fatalf("after taking out = %v", got)
+	}
+	apps := decode[[]appView](t, do(h, "GET", "/api/apps", "", nil))
+	if len(apps) != 3 {
+		t.Fatalf("apps = %d, want all 3 still installed", len(apps))
+	}
+	for _, a := range apps {
+		if a.Off != (a.ID == "local/tube.star") {
+			t.Errorf("%s off = %v", a.ID, a.Off)
+		}
+	}
+	if st := decode[statusView](t, do(h, "GET", "/api/status", "", nil)); st.InRotation != 2 {
+		t.Fatalf("inRotation = %d", st.InRotation)
+	}
+	// A playlist doesn't bring it back.
+	pl := decode[Playlist](t, do(h, "POST", "/api/playlists", `{"name":"Trains","apps":["local/tube.star","local/trains.star"]}`, bearer))
+	do(h, "PUT", "/api/playlists/active", `{"id":"`+pl.ID+`"}`, bearer)
+	if got := renders(t, h, 4); len(got) != 1 || got["Tube"] != 0 {
+		t.Fatalf("playlist with an app taken out = %v", got)
+	}
+	do(h, "PUT", "/api/playlists/active", `{"id":""}`, bearer)
+	// It can still be shown on request.
+	if rec := do(h, "POST", "/api/apps/show?id=local/tube.star", "", bearer); rec.Code != http.StatusOK {
+		t.Fatalf("show: %d %s", rec.Code, rec.Body)
+	}
+	// The choice survives a restart.
+	s2, err := NewServer(s.dir, s.renderer, WithStore(s.store))
+	if err != nil || !s2.off["local/tube.star"] {
+		t.Fatal("forgotten after a restart")
+	}
+	// And back in.
+	if code := put("local/tube.star", `{"on":true}`, bearer); code != http.StatusNoContent {
+		t.Fatalf("put back: %d", code)
+	}
+	if got := renders(t, h, 6); len(got) != 3 {
+		t.Fatalf("after putting back = %v", got)
+	}
+}
