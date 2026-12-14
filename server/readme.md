@@ -144,7 +144,7 @@ Set `ADMIN_PASSWORD` to enable admin endpoints; without it they return `403`. Br
 curl -X POST -H "Authorization: Bearer $ADMIN_PASSWORD" http://localhost:3000/api/rescan
 ```
 
-Wrong passwords have a one-second delay, handled one at a time. Cross-site state-changing browser requests are rejected. Sessions live in memory, so restarting the server signs everyone out. Over plain HTTP the password is sent unencrypted: use `https://…:3443` (accepting the self-signed certificate warning once), keep the API on your LAN, or put it behind an HTTPS proxy such as Caddy or Tailscale.
+Wrong passwords have a one-second delay, handled one at a time; a wrong password sent as a bearer token shuts that route for a second too, so neither can be used to guess quickly. Cross-site state-changing browser requests are rejected. Sessions live in memory, so restarting the server signs everyone out. Over plain HTTP the password is sent unencrypted: use `https://…:3443` (accepting the self-signed certificate warning once), keep the API on your LAN, or put it behind an HTTPS proxy such as Caddy or Tailscale.
 
 Paired devices send `Authorization: Bearer <device token>`. Device tokens only work on device endpoints, and the admin password does not work there. Only set `DEVICE_ALLOW_HTTP=1` if a reverse proxy handles TLS in front of the server.
 

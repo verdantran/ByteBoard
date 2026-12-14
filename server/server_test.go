@@ -86,7 +86,8 @@ func TestRotationSkipsAndRecordsFailures(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &failed); err != nil {
 		t.Fatal(err)
 	}
-	if len(failed) != 2 || failed[0].Error != "boom" {
+	// Signed out, the reason is withheld: it can hold an app's settings.
+	if len(failed) != 2 || failed[0].Error != hiddenRenderError {
 		t.Fatalf("failed = %+v", failed)
 	}
 }

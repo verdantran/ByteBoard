@@ -120,6 +120,17 @@ func (s *Server) handleApps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
+// What an app printed when it failed can include its settings (an API key in
+// a URL that couldn't be fetched, say), so only signed-in users are shown it.
+const hiddenRenderError = "This app failed to render. Sign in to see why."
+
+func (s *Server) renderError(r *http.Request, err error) string {
+	if s.auth.Authenticated(r) {
+		return err.Error()
+	}
+	return hiddenRenderError
+}
+
 func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
 	show := s.auth.Authenticated(r)
 	code := s.codeLinks()
@@ -128,7 +139,11 @@ func (s *Server) handleFailed(w http.ResponseWriter, r *http.Request) {
 	for _, f := range s.failed {
 		v := view(f.Module, show)
 		v.CodeURL = code(f.Module.ID)
-		out = append(out, failedView{Module: v, Error: f.Error, Attempts: f.Attempts, NextRetry: f.NextRetry})
+		msg := f.Error
+		if !show {
+			msg = hiddenRenderError
+		}
+		out = append(out, failedView{Module: v, Error: msg, Attempts: f.Attempts, NextRetry: f.NextRetry})
 	}
 	s.mu.Unlock()
 	writeJSON(w, out)
@@ -206,7 +221,7 @@ func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
 	img, err := s.Preview(r.Context(), m, !fresh)
 	if err != nil {
 		if r.Context().Err() == nil {
-			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+			http.Error(w, s.renderError(r, err), http.StatusUnprocessableEntity)
 		}
 		return
 	}
@@ -270,7 +285,7 @@ func (s *Server) handleSchema(w http.ResponseWriter, r *http.Request) {
 		<-s.previewSem
 		if err != nil {
 			if r.Context().Err() == nil {
-				http.Error(w, err.Error(), http.StatusUnprocessableEntity)
+				http.Error(w, s.renderError(r, err), http.StatusUnprocessableEntity)
 			}
 			return
 		}

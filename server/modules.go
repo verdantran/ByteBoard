@@ -202,6 +202,11 @@ func configArgs(data []byte) ([]string, error) {
 		if e.ID == "" {
 			return nil, errors.New("config entry is missing \"id\"")
 		}
+		// The id becomes the start of a pixlet argument, so it must not be
+		// able to pass for one of pixlet's own options.
+		if !validConfigID(e.ID) {
+			return nil, fmt.Errorf("config id %q may only use letters, digits, '_', '-' and '.', and must start with a letter or '_'", e.ID)
+		}
 		args = append(args, e.ID+"="+configValue(e.Value))
 	}
 	return args, nil
@@ -309,4 +314,21 @@ func titleCase(s string) string {
 		words[i] = string(r)
 	}
 	return strings.Join(words, " ")
+}
+
+// validConfigID reports whether id is safe to put in front of "=value" on
+// pixlet's command line: a name, never something starting with "-".
+func validConfigID(id string) bool {
+	if len(id) > 100 {
+		return false
+	}
+	for i, c := range id {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_':
+		case i > 0 && (c >= '0' && c <= '9' || c == '-' || c == '.'):
+		default:
+			return false
+		}
+	}
+	return id != ""
 }
