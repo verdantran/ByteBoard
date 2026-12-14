@@ -40,9 +40,6 @@ func TestRescanRequiresAuth(t *testing.T) {
 	if rec := do(h, "POST", "/api/rescan", "", nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no auth: status %d, want 401", rec.Code)
 	}
-	if rec := do(h, "POST", "/api/rescan", "", map[string]string{"Authorization": "Bearer wrong"}); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("wrong bearer: status %d, want 401", rec.Code)
-	}
 	if rec := do(h, "POST", "/api/rescan", "", map[string]string{"Authorization": "Bearer " + testPassword}); rec.Code != http.StatusOK {
 		t.Fatalf("bearer: status %d, want 200", rec.Code)
 	}
@@ -157,12 +154,13 @@ func TestFailedListHidesConfig(t *testing.T) {
 	do(h, "GET", "/api/apps/execute", "", nil)
 
 	body := do(h, "GET", "/api/apps/failed", "", nil).Body.String()
-	if strings.Contains(body, "s3cret") || !strings.Contains(body, `"error":"boom"`) {
+	// What the app printed may hold its settings too, so that is hidden as well.
+	if strings.Contains(body, "s3cret") || strings.Contains(body, "boom") || !strings.Contains(body, hiddenRenderError) {
 		t.Fatalf("anonymous failed list: %s", body)
 	}
 	body = do(h, "GET", "/api/apps/failed", "", map[string]string{"Authorization": "Bearer " + testPassword}).Body.String()
-	if !strings.Contains(body, "s3cret") {
-		t.Fatalf("authenticated failed list missing config: %s", body)
+	if !strings.Contains(body, "s3cret") || !strings.Contains(body, `"error":"boom"`) {
+		t.Fatalf("authenticated failed list missing config or error: %s", body)
 	}
 }
 
@@ -199,5 +197,72 @@ func TestShortSessionExpires(t *testing.T) {
 	now = now.Add(2 * time.Minute)
 	if a.validSession(token) {
 		t.Fatal("short session outlived its 12 hours")
+	}
+}
+
+// A wrong password sent as a bearer token must not be a faster way to guess
+// than the login: after one, bearer passwords are refused for a second.
+func TestBearerGuessesAreLimited(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "a.star"), "")
+	s, err := NewServer(dir, fakeRenderer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := NewAuth(testPassword)
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	auth.bearerClock = func() time.Time { return now }
+	h := s.Routes(auth)
+	try := func(pw string) int {
+		return do(h, "POST", "/api/rescan", "", map[string]string{"Authorization": "Bearer " + pw}).Code
+	}
+	if code := try(testPassword); code != http.StatusOK {
+		t.Fatalf("right password: %d", code)
+	}
+	if code := try("wrong"); code != http.StatusUnauthorized {
+		t.Fatalf("wrong password: %d", code)
+	}
+	// Within the second even the right one is refused, so a guesser learns nothing.
+	if code := try(testPassword); code != http.StatusUnauthorized {
+		t.Fatalf("right password straight after a wrong one: %d, want 401", code)
+	}
+	if got := decode[map[string]bool](t, do(h, "GET", "/api/session", "", map[string]string{"Authorization": "Bearer " + testPassword})); got["authenticated"] {
+		t.Fatal("/api/session confirmed a password during the wait")
+	}
+	now = now.Add(failureDelay)
+	if code := try(testPassword); code != http.StatusOK {
+		t.Fatalf("right password after the wait: %d", code)
+	}
+	// A request with no Authorization header is never held up or counted.
+	try("wrong")
+	if rec := do(h, "GET", "/api/apps", "", nil); rec.Code != http.StatusOK {
+		t.Fatalf("anonymous read during the wait: %d", rec.Code)
+	}
+}
+
+func TestConfigIDsCannotBePixletOptions(t *testing.T) {
+	for id, want := range map[string]bool{
+		"api_key": true, "station.id": true, "show-seconds": true, "_x": true, "A1": true,
+		"--output": false, "-o": false, "1st": false, "a b": false, "a=b": false, "": false, ".hidden": false,
+	} {
+		if got := validConfigID(id); got != want {
+			t.Errorf("validConfigID(%q) = %v, want %v", id, got, want)
+		}
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "evil", "evil.star"), "")
+	writeFile(t, filepath.Join(dir, "evil", "config.json"), `[{"id":"--output","value":"/data/devices.json"}]`)
+	s, err := NewServer(dir, fakeRenderer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, m := range s.modules {
+		for _, a := range m.args {
+			if strings.HasPrefix(a, "-") {
+				t.Fatalf("a config id reached pixlet as an option: %q", a)
+			}
+		}
 	}
 }

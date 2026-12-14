@@ -30,13 +30,19 @@ type Auth struct {
 
 	loginMu sync.Mutex // serialises login attempts, so guesses are limited to one per failureDelay
 
+	// A wrong password sent as a bearer token shuts that way in for
+	// failureDelay, so it can't be used to guess faster than the login can.
+	bearerMu    sync.Mutex
+	bearerShut  time.Time // no bearer password is looked at before this
+	bearerClock func() time.Time
+
 	mu       sync.Mutex
 	sessions map[string]time.Time // token -> expiry
 	now      func() time.Time
 }
 
 func NewAuth(password string) *Auth {
-	a := &Auth{sessions: map[string]time.Time{}, now: time.Now}
+	a := &Auth{sessions: map[string]time.Time{}, now: time.Now, bearerClock: time.Now}
 	if password != "" {
 		a.enabled = true
 		a.passwordHash = sha256.Sum256([]byte(password))
@@ -108,8 +114,27 @@ func (a *Auth) Authenticated(r *http.Request) bool {
 		return true
 	}
 	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
-		return a.checkPassword(token)
+		return a.checkBearer(token, r.RemoteAddr)
 	}
+	return false
+}
+
+// checkBearer checks a password sent as a bearer token. After a wrong one,
+// every bearer password (right or wrong) is refused unread for
+// failureDelay: at most one guess a second overall, as with the login, and
+// without holding requests open.
+func (a *Auth) checkBearer(token, remote string) bool {
+	a.bearerMu.Lock()
+	defer a.bearerMu.Unlock()
+	now := a.bearerClock()
+	if now.Before(a.bearerShut) {
+		return false
+	}
+	if a.checkPassword(token) {
+		return true
+	}
+	a.bearerShut = now.Add(failureDelay)
+	slog.Warn("wrong password sent as a bearer token", "remote", remote)
 	return false
 }
 
