@@ -2,9 +2,14 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/sha256"
+	"crypto/x509"
+	_ "embed"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
@@ -25,6 +30,10 @@ import (
 // and it downloads the image from /api/device/firmware, checks it against
 // the SHA-256 it was told, and restarts into it. The prompt can be put off
 // for a day at a time.
+//
+// Images also arrive by themselves from the project's releases on GitHub
+// (releases.go). Those are signed, and the signature goes to the device with
+// the image: firmware built as a release refuses an image without a good one.
 
 const (
 	firmwareFn    = "firmware.json"
@@ -48,6 +57,13 @@ type Firmware struct {
 	Size    int       `json:"size"`
 	SHA256  string    `json:"sha256"`
 	AddedAt time.Time `json:"addedAt"`
+	// Source is "upload" (from the dashboard) or "release" (fetched from
+	// GitHub, releases.go).
+	Source string `json:"source,omitempty"`
+	// Signature is the release's signature over the image (base64, an
+	// ECDSA P-256 signature of its SHA-256), or "" for an unsigned image.
+	// Firmware built as a release installs nothing without one.
+	Signature string `json:"signature,omitempty"`
 }
 
 // firmwareFile is what is kept in the data folder beside the image.
@@ -55,6 +71,8 @@ type firmwareFile struct {
 	Firmware *Firmware `json:"firmware"`
 	// Snoozed is device ID -> when its prompt comes back.
 	Snoozed map[string]time.Time `json:"snoozed,omitempty"`
+	// What is known of the releases on GitHub (releases.go).
+	Releases releaseState `json:"releases"`
 }
 
 // eventUpdate is the "update" a device is sent while the stored firmware is
@@ -63,6 +81,8 @@ type eventUpdate struct {
 	Version string `json:"version"`
 	Size    int    `json:"size"`
 	SHA256  string `json:"sha256"`
+	// Sig is the image's release signature (base64), if it has one.
+	Sig string `json:"sig,omitempty"`
 	// Prompt: show the update prompt on the panel.
 	Prompt bool `json:"prompt"`
 	// Install rises when the device should install this version now. The
@@ -78,6 +98,27 @@ type deviceUpdate struct {
 	// False when either version isn't a numbered release.
 	Newer        bool       `json:"newer"`
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
+}
+
+// The public half of the key releases are signed with. The firmware carries
+// the same key (firmware/release_key.pub); a test keeps the two in step.
+//
+//go:embed builtin/firmware_release_key.pub
+var releaseKeyPEM []byte
+
+// releaseSigned reports whether sig is the release key's signature of img.
+func releaseSigned(img, sig []byte) bool {
+	block, _ := pem.Decode(releaseKeyPEM)
+	if block == nil {
+		return false
+	}
+	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
+	key, ok := pub.(*ecdsa.PublicKey)
+	if err != nil || !ok {
+		return false
+	}
+	sum := sha256.Sum256(img)
+	return ecdsa.VerifyASN1(key, sum[:], sig)
 }
 
 // parseVersion reads "1.2.3", with anything after a "-" or "+" ignored
@@ -158,6 +199,7 @@ func (s *Server) loadFirmware() {
 		return
 	}
 	s.snoozed = f.Snoozed
+	s.releases = f.Releases
 	if s.snoozed == nil {
 		s.snoozed = map[string]time.Time{}
 	}
@@ -179,7 +221,7 @@ func (s *Server) loadFirmware() {
 
 // saveFirmwareLocked writes the details file. Caller holds s.mu.
 func (s *Server) saveFirmwareLocked() error {
-	return s.store.SaveFirmwareFile(firmwareFile{Firmware: s.firmware, Snoozed: s.snoozed})
+	return s.store.SaveFirmwareFile(firmwareFile{Firmware: s.firmware, Snoozed: s.snoozed, Releases: s.releases})
 }
 
 // eventUpdateLocked is the update to tell a device about, or nil. Caller
@@ -194,6 +236,7 @@ func (s *Server) eventUpdateLocked(id string) *eventUpdate {
 		Version: fw.Version,
 		Size:    fw.Size,
 		SHA256:  fw.SHA256,
+		Sig:     fw.Signature,
 		Prompt:  versionNewer(fw.Version, have) && !s.now().Before(s.snoozed[id]),
 		Install: s.install[id],
 	}
@@ -217,9 +260,9 @@ func (s *Server) deviceUpdateLocked(id string) *deviceUpdate {
 
 func (s *Server) handleGetFirmware(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	fw := s.firmware
+	fw, rel := s.firmware, s.releases
 	s.mu.Unlock()
-	writeJSON(w, map[string]any{"firmware": fw})
+	writeJSON(w, map[string]any{"firmware": fw, "releases": s.releaseView(rel)})
 }
 
 // handlePutFirmware stores an uploaded image (the request body) as the
@@ -234,20 +277,48 @@ func (s *Server) handlePutFirmware(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "That file is too large to be firmware (3 MB at most).", http.StatusRequestEntityTooLarge)
 		return
 	}
+	// A release's signature may come with it, as ?sig=<base64>.
+	var sig []byte
+	if q := r.URL.Query().Get("sig"); q != "" {
+		if sig, err = base64.StdEncoding.DecodeString(q); err != nil {
+			http.Error(w, "The signature isn't valid base64.", http.StatusBadRequest)
+			return
+		}
+	}
+	fw, err := s.storeFirmware(img, sig, "upload")
+	var bad badFirmware
+	switch {
+	case errors.As(err, &bad):
+		http.Error(w, bad.Error(), http.StatusBadRequest)
+	case err != nil:
+		slog.Error("saving firmware", "err", err)
+		http.Error(w, "Couldn't save the firmware.", http.StatusInternalServerError)
+	default:
+		writeJSON(w, map[string]any{"firmware": fw})
+	}
+}
+
+// badFirmware is why an image was refused, in words for the dashboard.
+type badFirmware struct{ error }
+
+// storeFirmware checks an image (and its signature, if it has one) and
+// makes it the firmware on offer. source is "upload" or "release".
+func (s *Server) storeFirmware(img, sig []byte, source string) (*Firmware, error) {
 	version, err := inspectFirmware(img)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
+		return nil, badFirmware{err}
+	}
+	if len(sig) > 0 && !releaseSigned(img, sig) {
+		return nil, badFirmware{errors.New("The signature doesn't match this image and ByteBoard's release key.")}
 	}
 	sum := sha256.Sum256(img)
-	fw := &Firmware{Version: version, Size: len(img), SHA256: hex.EncodeToString(sum[:]), AddedAt: s.now()}
+	fw := &Firmware{Version: version, Size: len(img), SHA256: hex.EncodeToString(sum[:]), AddedAt: s.now(),
+		Source: source, Signature: base64.StdEncoding.EncodeToString(sig)}
 
 	s.mu.Lock()
 	if err := s.store.WriteFile(firmwareBinFn, img); err != nil {
 		s.mu.Unlock()
-		slog.Error("saving firmware", "err", err)
-		http.Error(w, "Couldn't save the firmware.", http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 	old := s.firmware
 	s.firmware = fw
@@ -257,15 +328,13 @@ func (s *Server) handlePutFirmware(w http.ResponseWriter, r *http.Request) {
 	if err := s.saveFirmwareLocked(); err != nil {
 		s.firmware = old
 		s.mu.Unlock()
-		slog.Error("saving firmware details", "err", err)
-		http.Error(w, "Couldn't save the firmware.", http.StatusInternalServerError)
-		return
+		return nil, err
 	}
 	s.firmwareImage = img
 	s.mu.Unlock()
-	slog.Info("firmware stored", "version", version, "bytes", len(img))
+	slog.Info("firmware stored", "version", version, "bytes", len(img), "source", source, "signed", len(sig) > 0)
 	s.bumpDevices()
-	writeJSON(w, map[string]any{"firmware": fw})
+	return fw, nil
 }
 
 func (s *Server) handleDeleteFirmware(w http.ResponseWriter, r *http.Request) {

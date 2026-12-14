@@ -1,0 +1,94 @@
+name: Firmware release
+
+# Publishes a firmware release when a tag like firmware-v1.2.3 is pushed:
+# builds the image as version 1.2.3, signs it, and attaches it to a GitHub
+# release. ByteBoard servers look for these releases and offer them to their
+# paired devices (server/releases.go).
+#
+# Needs the repository secret FIRMWARE_SIGNING_KEY: the private half (PEM) of
+# the key in firmware/release_key.pub.
+on:
+  push:
+    tags: ["firmware-v*"]
+
+permissions:
+  contents: write # to create the release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: firmware
+    env:
+      OUT: .pio/build/adafruit_matrixportal_esp32s3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Read the version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#firmware-v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::The tag must look like firmware-v1.2.3, not $GITHUB_REF_NAME"
+            exit 1
+          fi
+          echo "BYTEBOARD_VERSION=$version" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/platformio.ini') }}
+
+      # setuptools<81: the pinned espressif32 platform still imports
+      # pkg_resources, which newer setuptools removed.
+      - name: Install PlatformIO
+        run: pip install platformio==6.2.0 "setuptools<81"
+
+      # BYTEBOARD_RELEASE=1: this build installs only signed updates.
+      - name: Build firmware
+        run: pio run
+        env:
+          BYTEBOARD_RELEASE: "1"
+
+      - name: Check sdkconfig is unchanged
+        run: git diff --exit-code -- 'sdkconfig*'
+
+      - name: Check the image carries the version
+        run: grep -a -q "ByteBoard-firmware-version:$BYTEBOARD_VERSION" "$OUT/firmware.bin"
+
+      # The signature is an ECDSA P-256 signature of the image's SHA-256,
+      # which is what the server and the firmware check. Verifying it here
+      # catches a secret that doesn't match the key in the repository.
+      - name: Sign the image
+        run: |
+          key="$RUNNER_TEMP/signing-key.pem"
+          ( umask 077; printf '%s\n' "$FIRMWARE_SIGNING_KEY" > "$key" )
+          openssl dgst -sha256 -sign "$key" -out "$OUT/firmware.bin.sig" "$OUT/firmware.bin"
+          rm -f "$key"
+          openssl dgst -sha256 -verify release_key.pub -signature "$OUT/firmware.bin.sig" "$OUT/firmware.bin"
+          ( cd "$OUT" && sha256sum firmware.bin > firmware.bin.sha256 )
+        env:
+          FIRMWARE_SIGNING_KEY: ${{ secrets.FIRMWARE_SIGNING_KEY }}
+
+      # The licences go with the image: it contains this code and the
+      # software listed in THIRD_PARTY.md.
+      - name: Publish the release
+        run: |
+          cp lib/webp/libwebp/COPYING "$RUNNER_TEMP/libwebp-COPYING.txt"
+          cp lib/webp/libwebp/PATENTS "$RUNNER_TEMP/libwebp-PATENTS.txt"
+          cp LICENSE "$RUNNER_TEMP/LICENSE.txt"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Firmware $BYTEBOARD_VERSION" \
+            --generate-notes \
+            "$OUT/firmware.bin" "$OUT/firmware.bin.sig" "$OUT/firmware.bin.sha256" \
+            "$OUT/bootloader.bin" "$OUT/partitions.bin" "$OUT/ota_data_initial.bin" \
+            "$RUNNER_TEMP/LICENSE.txt" THIRD_PARTY.md \
+            "$RUNNER_TEMP/libwebp-COPYING.txt" "$RUNNER_TEMP/libwebp-PATENTS.txt"
+        env:
+          GH_TOKEN: ${{ github.token }}

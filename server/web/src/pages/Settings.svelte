@@ -35,6 +35,8 @@
   let uploading = $state(false);
   let installing = $state({});      // device id -> an install was just asked for
   let firmwareFile = $state();
+  let releases = $state(null);      // what the server knows of releases on GitHub
+  let checking = $state(false);
 
   const label = (pct) => (pct === 0 ? 'Off' : pct + '%');
   const dirty = $derived(!!v && JSON.stringify(v) !== JSON.stringify(saved));
@@ -62,7 +64,7 @@
       try { tls = await api('/api/device/tls'); } catch (e) { tls = { error: e.message }; }
     }
     try { devices = await api('/api/devices'); } catch { /* keep the last list */ }
-    try { firmware = (await api('/api/firmware')).firmware; } catch { /* keep the last */ }
+    try { ({ firmware, releases } = await api('/api/firmware')); } catch { /* keep the last */ }
   }
 
   // --- firmware updates
@@ -80,6 +82,30 @@
       toast(err.message, { bad: true });
     } finally {
       uploading = false;
+    }
+  }
+
+  async function checkReleases() {
+    checking = true;
+    try {
+      const before = firmware?.version;
+      ({ firmware, releases } = await api('/api/firmware/check', { method: 'POST' }));
+      toast(firmware && firmware.version !== before ? `Fetched firmware ${firmware.version}`
+        : releases.latest ? `Nothing newer than ${releases.latest}` : 'No firmware releases yet');
+      loadDevices();
+    } catch (err) {
+      toast(err.message, { bad: true });
+      loadDevices();
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function setAutoReleases(on) {
+    try {
+      ({ firmware, releases } = await api('/api/firmware/releases', { method: 'PUT', json: { auto: on } }));
+    } catch (err) {
+      toast(err.message, { bad: true });
     }
   }
 
@@ -416,13 +442,21 @@
       <span class="stack" style="gap: 2px; min-width: 0">
         <strong>Firmware updates</strong>
         <span class="muted" style="font-size: 13px">
-          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span>, added {fmtAgo(firmware.addedAt)}. Paired devices on an older release show a prompt; nothing installs until you say so.
+          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. Paired devices on an older release show a prompt; nothing installs until you say so.
           {:else}Upload a <span class="mono">firmware.bin</span> to offer it to paired devices over the air.{/if}
         </span>
+        {#if releases?.available}
+          <label class="muted" style="font-size: 13px; display: flex; align-items: center; gap: .5rem; margin-top: .25rem">
+            <input type="checkbox" checked={releases.auto} onchange={(e) => setAutoReleases(e.target.checked)}>
+            <span>Fetch new releases from <span class="mono">{releases.repo}</span> once a day{#if releases.checkedAt}<span class="faint" style="margin-left: .35em">· checked {fmtAgo(releases.checkedAt)}{releases.latest ? `, latest is ${releases.latest}` : ''}</span>{/if}</span>
+          </label>
+          {#if releases.error}<span style="font-size: 13px; color: var(--bad, #ff6e78)">{releases.error}</span>{/if}
+        {/if}
       </span>
       <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
         <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
         <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Replace' : 'Upload firmware'}</span></button>
+        {#if releases?.available}<button class="btn small" class:busy={checking} type="button" disabled={checking} onclick={checkReleases}><span class="label">{checking ? 'Checking…' : 'Check now'}</span></button>{/if}
         {#if firmware}<button class="btn small danger" type="button" onclick={removeFirmware}>Remove</button>{/if}
       </span>
     </div>
