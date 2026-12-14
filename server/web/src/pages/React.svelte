@@ -59,7 +59,7 @@
       ready = true;
       timer = setInterval(loadDevices, 15000);
       for (const p of presets) {
-        api('/api/reactions/presets/' + p.id).then((blob) => { art[p.id] = blob; }, () => {});
+        api('/api/reactions/presets/' + p.id + '?v=' + p.v).then((blob) => { art[p.id] = blob; }, () => {});
       }
     })().catch((e) => toast(e.message, { bad: true }));
     return () => { clearInterval(timer); clearTimeout(liveTimer); };

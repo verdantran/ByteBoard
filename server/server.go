@@ -56,8 +56,11 @@ type Server struct {
 	trees      map[string]treeListing // repository listings per commit
 	routines   []Routine
 	playlists  Playlists
-	settings   Settings
-	now        func() time.Time
+	// Apps taken out of the rotation (rotation.go): still installed, still
+	// shown on request, but never coming up by themselves.
+	off      map[string]bool
+	settings Settings
+	now      func() time.Time
 
 	// Paired devices and the control channel (devices.go).
 	devices         []Device
@@ -141,6 +144,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		} else {
 			s.playlists = ps
 		}
+		s.off = s.loadOff()
 		if st, err := s.store.Settings(); err != nil {
 			slog.Error("reading settings", "err", err)
 		} else {
@@ -257,11 +261,16 @@ func (s *Server) renderNextNow(ctx context.Context) (Module, []byte, error) {
 // Caller holds s.mu.
 func (s *Server) eligibleLocked() (Plan, func(string) bool) {
 	plan := s.planLocked()
+	// An app taken out of the rotation is, for this purpose, not there: no
+	// routine or playlist brings it up.
 	exists := map[string]bool{}
 	for _, m := range s.modules {
-		exists[m.ID] = true
+		if !s.off[m.ID] {
+			exists[m.ID] = true
+		}
 	}
-	ok := plan.eligible(s.routinesLocked(), func(id string) bool { return exists[id] })
+	scheduled := plan.eligible(s.routinesLocked(), func(id string) bool { return exists[id] })
+	ok := func(id string) bool { return exists[id] && scheduled(id) }
 	// A running routine decides; otherwise the chosen playlist narrows the
 	// rotation, if any of its apps can play.
 	for _, r := range plan.Active {
@@ -503,6 +512,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("POST /api/apps/show", auth.Require(s.handleShow))
 	mux.HandleFunc("GET /api/apps/config", auth.Require(s.handleGetConfig))
 	mux.HandleFunc("PUT /api/apps/config", auth.Require(s.handlePutConfig))
+	mux.HandleFunc("PUT /api/apps/rotation", auth.Require(s.handlePutRotation))
 	mux.HandleFunc("DELETE /api/apps", auth.Require(s.handleRemove))
 	mux.HandleFunc("POST /api/rescan", auth.Require(s.handleRescan))
 	mux.HandleFunc("POST /api/routines", auth.Require(s.handleCreateRoutine))

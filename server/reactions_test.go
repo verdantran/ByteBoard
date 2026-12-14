@@ -20,6 +20,23 @@ func TestReactionPresetsAreBuiltIn(t *testing.T) {
 			t.Errorf("preset %s: %d, %d bytes", p.ID, rec.Code, len(body))
 		}
 	}
+	// A browser that has the drawing asks whether it is still current.
+	for _, p := range presets {
+		if p.V == "" {
+			t.Errorf("preset %s has no version", p.ID)
+		}
+	}
+	first := do(h, "GET", "/api/reactions/presets/heart", "", nil)
+	etag := first.Header().Get("ETag")
+	if etag == "" || first.Header().Get("Cache-Control") != "no-cache" {
+		t.Fatalf("ETag %q, Cache-Control %q", etag, first.Header().Get("Cache-Control"))
+	}
+	if rec := do(h, "GET", "/api/reactions/presets/heart", "", map[string]string{"If-None-Match": etag}); rec.Code != http.StatusNotModified || rec.Body.Len() != 0 {
+		t.Fatalf("unchanged drawing: %d, %d bytes", rec.Code, rec.Body.Len())
+	}
+	if rec := do(h, "GET", "/api/reactions/presets/heart", "", map[string]string{"If-None-Match": `"old"`}); rec.Code != http.StatusOK {
+		t.Fatalf("changed drawing: %d", rec.Code)
+	}
 	if rec := do(h, "GET", "/api/reactions/presets/nope", "", nil); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown preset: %d", rec.Code)
 	}

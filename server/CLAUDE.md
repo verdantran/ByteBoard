@@ -60,6 +60,8 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   guest WiFi code relay. The WiFi code must never be written to disk, logged, or returned to the dashboard.
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
   apps. All writes go through `os.Root` inside `DATA_DIR`.
+- `rotation.go`: apps taken out of the rotation (`rotation.json`). They stay installed and can be shown on request;
+  `eligibleLocked` in `server.go` is what keeps them from coming up. The overview mirrors that rule in `playable`.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
 - App ids are `local/…`, `github/<owner>/<repo>/…` or `upload/…`.
 - `web/src`: `App.svelte` is the shell (particle field, header, toasts) and picks the page from the address;

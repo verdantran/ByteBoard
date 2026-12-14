@@ -34,6 +34,7 @@
   let justSaved = $state(false);
   let sending = $state(false);
   let removing = $state(false);
+  let switching = $state(false);
   let saveBtn = $state();
 
   const authed = $derived(!!status?.auth.authenticated);
@@ -158,6 +159,21 @@
     }
   }
 
+  // Out of the rotation, an app stays installed and can still be shown on
+  // request; it just never comes up by itself.
+  async function setRotation(on) {
+    switching = true;
+    try {
+      await api('/api/apps/rotation?id=' + encodeURIComponent(id), { method: 'PUT', json: { on } });
+      app.off = !on;
+      toast(on ? `${app.name} is back in the rotation` : `${app.name} is out of the rotation. It stays installed.`);
+    } catch (e) {
+      toast(e.message, { bad: true });
+    } finally {
+      switching = false;
+    }
+  }
+
   async function remove() {
     if (!confirm(`Remove ${app.name}? Its files and saved settings will be deleted.`)) return;
     removing = true;
@@ -201,6 +217,13 @@
       {/if}
       {#if authed && inRotation}
         <button class="btn primary" class:busy={sending} type="button" disabled={sending} title="Display this app on the matrix right away" onclick={show}><span class="label">{sending ? 'Sending…' : 'Show on matrix'}</span></button>
+      {/if}
+      {#if authed && inRotation}
+        <button class="btn" class:busy={switching} type="button" disabled={switching} aria-pressed={!!app.off}
+          title={app.off ? 'Let this app come up on the matrix again' : 'Keep this app installed, but stop it coming up on the matrix by itself'}
+          onclick={() => setRotation(!!app.off)}>
+          <span class="label">{app.off ? 'Put back in rotation' : 'Take out of rotation'}</span>
+        </button>
       {/if}
       {#if github}
         <a class="btn ghost" href={github} target="_blank" rel="noopener noreferrer"><span class="label">View on GitHub</span>{@html icons.external}</a>

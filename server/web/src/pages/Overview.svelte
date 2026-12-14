@@ -57,11 +57,12 @@
   // running routine decides, otherwise the chosen playlist, minus apps kept
   // for schedules only.
   const playable = $derived.by(() => {
-    const ids = new Set(apps.map((a) => a.id));
+    // An app taken out of the rotation counts as not there.
+    const ids = new Set(apps.filter((a) => !a.off).map((a) => a.id));
     const active = routines.filter((r) => running.some((x) => x.id === r.id));
     const on = new Set(active.flatMap(routineApps).filter((id) => ids.has(id)));
     if (on.size) return (id) => on.has(id);
-    const base = (id) => !hiddenByRoutine(id);
+    const base = (id) => ids.has(id) && !hiddenByRoutine(id);
     if (activePlaylist) {
       const inPl = new Set(activePlaylist.apps.filter((id) => ids.has(id) && base(id)));
       if (inPl.size) return (id) => inPl.has(id);
@@ -69,10 +70,13 @@
     return base;
   });
 
+  const offIds = $derived(new Set(apps.filter((a) => a.off).map((a) => a.id)));
+
   function tileState(id) {
     const current = cur?.id === id;
     const resting = !current && !playable(id);
     const label = current ? 'Showing'
+      : offIds.has(id) ? 'Out of rotation'
       : resting ? (running.length ? 'Not in schedule' : activePlaylist && !hiddenByRoutine(id) ? 'Not in playlist' : 'Schedule only')
       : id === status.next[0]?.id ? 'Up next' : ''; // in the queue: nothing worth a badge
     return { current, resting, label };

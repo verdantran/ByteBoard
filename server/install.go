@@ -693,6 +693,15 @@ func (s *Server) handleRemove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.store.SetOverride(m.ID, nil)
+	// Installed again later, it starts back in the rotation.
+	s.mu.Lock()
+	if s.off[m.ID] {
+		delete(s.off, m.ID)
+		if err := s.saveOffLocked(); err != nil {
+			slog.Error("saving the rotation", "err", err)
+		}
+	}
+	s.mu.Unlock()
 
 	// github/<owner>/<repo>/<dir...>: drop the directory from its source.
 	parts := strings.Split(filepath.ToSlash(rel), "/")
