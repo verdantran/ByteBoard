@@ -93,7 +93,7 @@ func TestPreviewDoesNotAdvance(t *testing.T) {
 
 func TestSaveConfigPersists(t *testing.T) {
 	s, h, dataDir := storeServer(t, []string{"clock/clock.star"})
-	cfg := `[{"id":"timezone","value":"Europe/London"}]`
+	cfg := `[{"id":"timezone","value":"Europe/London"},{"id":"24hour","value":true}]`
 	if rec := do(h, "PUT", "/api/apps/config?id=local/clock/clock.star", cfg, nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous save: %d", rec.Code)
 	}
@@ -106,7 +106,7 @@ func TestSaveConfigPersists(t *testing.T) {
 	if got := do(h, "GET", "/api/apps/config?id=local/clock/clock.star", "", bearer).Body.String(); got != cfg {
 		t.Fatalf("config = %s", got)
 	}
-	if args := s.modules[0].args; len(args) != 1 || args[0] != "timezone=Europe/London" {
+	if args := s.modules[0].args; len(args) != 2 || args[0] != "timezone=Europe/London" || args[1] != "24hour=true" {
 		t.Fatalf("args = %v", args)
 	}
 
@@ -118,6 +118,9 @@ func TestSaveConfigPersists(t *testing.T) {
 	}
 	if string(s2.modules[0].Config) != cfg {
 		t.Fatalf("after restart config = %s", s2.modules[0].Config)
+	}
+	if args := s2.modules[0].args; len(args) != 2 || args[1] != "24hour=true" {
+		t.Fatalf("after restart args = %v", args)
 	}
 }
 
