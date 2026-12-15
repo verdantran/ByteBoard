@@ -7,6 +7,7 @@
   import Header from './components/Header.svelte';
   import Toasts from './components/Toasts.svelte';
   import Overview from './pages/Overview.svelte';
+  import Library from './pages/Library.svelte';
   import AppPage from './pages/AppPage.svelte';
   import Add from './pages/Add.svelte';
   import Settings from './pages/Settings.svelte';
@@ -14,7 +15,7 @@
   import Login from './pages/Login.svelte';
   import NotFound from './pages/NotFound.svelte';
 
-  const pages = { '/': Overview, '/app': AppPage, '/add': Add, '/settings': Settings, '/react': React, '/login': Login };
+  const pages = { '/': Overview, '/library': Library, '/app': AppPage, '/add': Add, '/settings': Settings, '/react': React, '/login': Login };
   const Page = $derived(pages[route.path] ?? NotFound);
 
   // A glow marked data-ambient takes the colour of the matrix beside it, the

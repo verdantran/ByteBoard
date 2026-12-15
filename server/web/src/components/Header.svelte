@@ -42,6 +42,7 @@
   <nav aria-label="Primary" bind:this={bar} onpointerleave={() => place(home())}>
     <span class="nav-bubble" class:live aria-hidden="true" bind:this={bubble}></span>
     <a href="/" aria-current={on('/')} onpointerenter={enter} onfocus={focus} onblur={blur}>Overview</a>
+    <a href="/library" aria-current={on('/library')} onpointerenter={enter} onfocus={focus} onblur={blur}>Library</a>
     <a href="/add" data-nav="install" aria-current={on('/add')} onpointerenter={enter} onfocus={focus} onblur={blur}>Add apps</a>
     <a href="/react" data-nav="admin" aria-current={on('/react')} onpointerenter={enter} onfocus={focus} onblur={blur}>React</a>
     <a href="/settings" data-nav="admin" aria-current={on('/settings')} onpointerenter={enter} onfocus={focus} onblur={blur}>Settings</a>

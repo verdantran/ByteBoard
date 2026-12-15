@@ -67,13 +67,18 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `server.go` and `handlers.go`: rotation, previews and routes. `install.go`, `github.go` and `store.go` handle adding
   apps. All writes go through `os.Root` inside `DATA_DIR`.
 - `rotation.go`: apps taken out of the rotation (`rotation.json`). They stay installed and can be shown on request;
-  `eligibleLocked` in `server.go` is what keeps them from coming up. The overview mirrors that rule in `playable`.
+  `eligibleLocked` in `server.go` is what keeps them from coming up.
+- `playlists.go`: playlists, which one is chosen, and shuffle (per playlist, and `shuffleAll` for all apps). A shuffled
+  order is dealt a round at a time in `nextShuffledLocked` (`server.go`), so "up next" is what will play.
+- Pause (`s.paused`) keeps the current app but `RenderNext` renders it again on every request; don't hand back the
+  cached picture, or a paused clock stops. A pause made by a button ends when no device has a pause button
+  (`pausedByButton`); one made in the dashboard stays.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
 - App ids are `local/…`, `github/<owner>/<repo>/…` or `upload/…`.
 - `web/src`: `App.svelte` is the shell (particle field, header, toasts) and picks the page from the address;
   `pages/` holds one component per page, `components/` the shared pieces, `lib/` the plain modules (API calls, the
   router, session and toast state). `style.css` is one global stylesheet. `main.go`'s `dashboard` handler answers
-  the page addresses (`/app`, `/add`, `/settings`, `/login`) with `index.html`; a new page needs adding there too.
+  the page addresses (`/library`, `/app`, `/add`, `/settings`, `/react`, `/login`) with `index.html`; a new page needs adding there too.
 - The CSP allows only the dashboard's own script files, so nothing may add an inline script.
 - The dashboard installs as an app (`web/public/manifest.json`) and opens offline through a service worker
   (`web/src/sw.js`; `vite.config.js` fills in the list of built files). The worker must never keep or answer

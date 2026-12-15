@@ -553,7 +553,9 @@ html.leaving .page, html.leaving .mark, html.leaving footer { opacity: 0; transf
   .page { padding-bottom: 7rem; }
   footer, .mark { padding-bottom: 6rem; }
   .top nav { position: fixed; z-index: 5; background: rgba(10, 10, 14, .82); left: 50%; bottom: max(.75rem, env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: calc(100vw - 1.5rem); overflow-x: auto; font-size: .875rem; scrollbar-width: none; }
-  .top nav a, .top nav button { padding: 0 .8rem; height: 2.5rem; }
+  .top nav a, .top nav button { padding: 0 .6rem; height: 2.5rem; }
+  /* Six links don't fit a phone: Add apps is one tap away on the Library page. */
+  html[data-auth] .top nav a[href="/add"][data-nav] { display: none !important; }
   .toasts { right: .75rem; bottom: 5rem; max-width: calc(100vw - 1.5rem); }
 }
 
@@ -566,3 +568,30 @@ html.leaving .page, html.leaving .mark, html.leaving footer { opacity: 0; transf
 @media (pointer: coarse) {
   .input, .pill-field .input, select.input { font-size: 1rem; }
 }
+
+/* The library page, and the overview's link to it. */
+.library-title { font-size: clamp(2rem, 4vw, 2.75rem); font-weight: 600; letter-spacing: -.03em; line-height: 1.05; }
+.library-find { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
+.library-find .input { flex: 1 1 16rem; max-width: 26rem; border-radius: 99px; padding: 0 1.15rem; }
+.library-more { display: flex; justify-content: center; padding-top: .5rem; }
+.tile-wrap { position: relative; min-width: 0; }
+/* Tiles far down the page aren't laid out or painted until they are near. */
+.tile-wrap, .grid > .tile { content-visibility: auto; contain-intrinsic-size: auto 15rem; }
+.tile-rotation { position: absolute; top: .5rem; right: .5rem; z-index: 2; display: grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: rgba(0, 0, 0, .6); color: var(--haze); cursor: pointer; opacity: 0; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); transition: opacity .2s, color .2s, border-color .2s, transform .25s var(--ease); }
+.tile-wrap:hover .tile-rotation, .tile-rotation:focus-visible, .tile-rotation.off { opacity: 1; }
+.tile-rotation:hover { transform: scale(1.08); border-color: var(--haze); }
+.tile-rotation.off { color: var(--amber); border-color: rgba(255, 184, 102, .5); }
+@media (hover: none) { .tile-rotation { opacity: 1; } }
+.library-link { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.25rem 1.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass); color: inherit; text-decoration: none; transition: border-color .25s, background .25s; }
+.library-link:hover { border-color: var(--line-strong); background: var(--glass-strong); }
+/* Shuffle on a playlist: quiet when off, lit when on. */
+.btn.shuffle[aria-pressed="true"] { color: var(--amber); background: rgba(255, 184, 102, .1); border-color: rgba(255, 184, 102, .35); }
+.shuffle-note { display: inline-flex; align-items: center; gap: .4rem; font-size: .8125rem; }
+.pl-more { align-self: center; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: 99px; font-size: .8125rem; color: var(--mist); text-decoration: none; white-space: nowrap; }
+.pl-more:hover { color: var(--haze); border-color: var(--line-strong); }
+.btn[aria-pressed="true"]:not(.shuffle):not(.primary) { border-color: var(--line-strong); }
+.fw-options > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; min-height: 2.25rem; font-size: .8125rem; color: var(--mist); cursor: pointer; list-style: none; }
+.fw-options > summary::-webkit-details-marker { display: none; }
+.fw-options > summary > span:first-child::before { content: "›"; display: inline-block; margin-right: .5rem; transition: transform .2s var(--ease); }
+.fw-options[open] > summary > span:first-child::before { transform: rotate(90deg); }
+.fw-options > summary:hover > span:first-child { color: var(--haze); }

@@ -26,7 +26,7 @@ func TestDashboardServesPagesAndRedirectsOldAddresses(t *testing.T) {
 		return rec
 	}
 
-	for _, page := range []string{"/", "/app?id=local/x/x.star", "/add", "/settings", "/react", "/login?next=%2Fadd"} {
+	for _, page := range []string{"/", "/library", "/app?id=local/x/x.star", "/add", "/settings", "/react", "/login?next=%2Fadd"} {
 		rec := get(page)
 		if rec.Code != http.StatusOK || rec.Body.String() != "<title>ByteBoard</title>" {
 			t.Errorf("GET %s = %d %q, want the dashboard page", page, rec.Code, rec.Body.String())

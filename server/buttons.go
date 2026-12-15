@@ -244,6 +244,7 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 	case "pause":
 		s.mu.Lock()
 		s.paused = !s.paused
+		s.pausedByButton = s.paused
 		paused := s.paused
 		s.mu.Unlock()
 		if paused {
@@ -432,7 +433,8 @@ func (s *Server) handlePutButtons(w http.ResponseWriter, r *http.Request) {
 }
 
 // dropButtonStateLocked undoes what a button left behind once no button can
-// undo it: a pause when no device has a pause button any more, and a
+// undo it: a pause made from a button when no device has a pause button any
+// more (one made in the dashboard stays), and a
 // brightness or night mode chosen from a button likewise. Caller holds s.mu.
 func (s *Server) dropButtonStateLocked() {
 	has := func(action string) bool {
@@ -440,7 +442,7 @@ func (s *Server) dropButtonStateLocked() {
 			return d.Buttons.Short.Action == action || d.Buttons.Long.Action == action
 		})
 	}
-	if s.paused && !has("pause") {
+	if s.paused && s.pausedByButton && !has("pause") {
 		s.paused = false
 		slog.Info("playback resumed: no button pauses any more")
 	}
@@ -528,6 +530,7 @@ func (s *Server) handlePlayback(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Lock()
 	s.paused = body.Paused
+	s.pausedByButton = false
 	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }

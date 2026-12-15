@@ -1,25 +1,26 @@
 <script>
-  // The overview: what the matrix is showing now, the playlists, and the
-  // library of installed apps.
+  // The overview: what the matrix is showing now, with pause and skip, and
+  // the playlists. The apps themselves are on the Library page.
   import { onMount } from 'svelte';
-  import { api, icons, retryText } from '../lib/api.js';
+  import { api, icons } from '../lib/api.js';
   import { scenes } from '../lib/led.js';
   import { DAYS, dimFactor, glowOpacity, whenText } from '../lib/schedule.js';
   import { navigate } from '../lib/router.svelte.js';
   import { setNav, loginURL, onSignOut } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { clearPreviews } from '../lib/previews.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
   import Mark from '../components/Mark.svelte';
   import Thumb from '../components/Thumb.svelte';
-  import LibraryTile from '../components/LibraryTile.svelte';
   import PlaylistEditor from '../components/PlaylistEditor.svelte';
 
   // The dashboard's own palette, so a message looks on the matrix as it does here.
   const COLOURS = [['#F5F5F7', 'White'], ['#FFB866', 'Amber'], ['#FF7A90', 'Coral'], ['#8FE3C8', 'Mint'], ['#8FC8FF', 'Sky'], ['#B9A8FF', 'Violet']];
   const SUN = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
-  const ERR = scenes.err();
+  const PAUSE = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+  const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
+  const SHUFFLE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></svg>';
+  const ALL_SHOWN = 10; // apps previewed in the "All apps" row
 
   let status = $state(null);
   let apps = $state([]);
@@ -27,14 +28,13 @@
   let routines = $state([]);
   let playlists = $state({ active: '', playlists: [] });
   let online = $state(true);
-  let generation = $state(0); // bumped by a rescan, so tiles power up again
 
   let hero = $state(null);
   let shownAt = null; // what the big matrix last drew: a render time, or 'idle'
   let editor;
 
   let skipping = $state(false);
-  let scanning = $state(false);
+  let pausing = $state(false);
   let messageText = $state('');
   let messageColour = $state(COLOURS[0][0]);
   let sending = $state(false);
@@ -47,45 +47,13 @@
   const activePlaylist = $derived(playlists.playlists.find((p) => p.id === playlists.active) || null);
   const names = $derived(new Map(apps.map((a) => [a.id, a.name])));
 
-  // The apps a routine plays: its own, or its playlist's.
-  const routineApps = (r) => (r.playlist ? playlists.playlists.find((p) => p.id === r.playlist)?.apps ?? [] : r.apps ?? []);
-  const hiddenByRoutine = (id) => routines.some((r) => r.enabled && r.hideOutside && routineApps(r).includes(id));
   // The schedule the dashboard edits for a playlist: the first routine that plays it.
   const scheduleOf = (p) => routines.find((r) => r.playlist === p.id) || null;
-
-  // Which apps can play now; mirrors the server's rule (eligibleLocked): a
-  // running routine decides, otherwise the chosen playlist, minus apps kept
-  // for schedules only.
-  const playable = $derived.by(() => {
-    // An app taken out of the rotation counts as not there.
-    const ids = new Set(apps.filter((a) => !a.off).map((a) => a.id));
-    const active = routines.filter((r) => running.some((x) => x.id === r.id));
-    const on = new Set(active.flatMap(routineApps).filter((id) => ids.has(id)));
-    if (on.size) return (id) => on.has(id);
-    const base = (id) => ids.has(id) && !hiddenByRoutine(id);
-    if (activePlaylist) {
-      const inPl = new Set(activePlaylist.apps.filter((id) => ids.has(id) && base(id)));
-      if (inPl.size) return (id) => inPl.has(id);
-    }
-    return base;
-  });
-
-  const offIds = $derived(new Set(apps.filter((a) => a.off).map((a) => a.id)));
-
-  function tileState(id) {
-    const current = cur?.id === id;
-    const resting = !current && !playable(id);
-    const label = current ? 'Showing'
-      : offIds.has(id) ? 'Out of rotation'
-      : resting ? (running.length ? 'Not in schedule' : activePlaylist && !hiddenByRoutine(id) ? 'Not in playlist' : 'Schedule only')
-      : id === status.next[0]?.id ? 'Up next' : ''; // in the queue: nothing worth a badge
-    return { current, resting, label };
-  }
 
   const kicker = $derived.by(() => {
     if (!online) return 'No connection';
     if (!cur) return 'Idle';
-    if (status?.paused) return 'Paused · from the matrix button';
+    if (status?.paused) return 'Paused';
     const on = running.map((x) => x.name).join(' + ');
     return on ? `Now showing · ${on}` : activePlaylist ? `Now showing · ${activePlaylist.name}` : 'Now showing';
   });
@@ -104,10 +72,15 @@
   });
 
   const playlistNote = $derived.by(() => {
-    if (!playlists.playlists.length) return '';
     const on = running.map((x) => x.name).join(' and ');
     return on ? `Playing ${on} (scheduled until ${running[0].end})` : activePlaylist ? `Playing ${activePlaylist.name}` : 'Playing all apps';
   });
+
+  // "All apps" is the playlist that is always there: everything in the
+  // rotation, playing whenever no other playlist is chosen.
+  const allApps = $derived(apps.filter((a) => !a.off));
+  const allOn = $derived(!playlists.active && !running.length);
+  const allTag = $derived(allOn ? 'Playing' : !playlists.active ? `Resumes after ${running.map((x) => x.name).join(' and ')}` : '');
 
   function rowState(p) {
     const mine = routines.filter((r) => r.playlist === p.id);
@@ -184,13 +157,18 @@
 
   const adminOrLogin = (fn) => (admin ? fn() : navigate(loginURL()));
 
-  // Carry on after a button on the matrix paused the rotation.
-  const resume = () => adminOrLogin(async () => {
+  // Hold the matrix on the app it is showing, or let it move on again.
+  const togglePause = () => adminOrLogin(async () => {
+    pausing = true;
     try {
-      await api('/api/playback', { method: 'PUT', json: { paused: false } });
+      const paused = !status.paused;
+      await api('/api/playback', { method: 'PUT', json: { paused } });
+      toast(paused ? `Paused on ${cur?.name ?? 'this app'}` : 'Playing');
       await refresh();
     } catch (e) {
       toast(e.message, { bad: true });
+    } finally {
+      pausing = false;
     }
   });
 
@@ -206,20 +184,17 @@
     }
   });
 
-  const rescan = () => adminOrLogin(async () => {
-    scanning = true;
+  // Shuffle for one playlist, or for "all apps" (p is null).
+  async function setShuffle(p, on) {
     try {
-      const res = await api('/api/rescan', { method: 'POST' });
-      clearPreviews();
-      generation++;
-      await refresh();
-      toast(`Rescanned · ${res.inRotation} app${res.inRotation === 1 ? '' : 's'} ready`);
+      if (p) await api('/api/playlists/' + encodeURIComponent(p.id), { method: 'PUT', json: { ...$state.snapshot(p), shuffle: on } });
+      else await api('/api/playlists/all', { method: 'PUT', json: { shuffle: on } });
+      toast(`${p ? p.name : 'All apps'}: shuffle ${on ? 'on' : 'off'}`);
+      refresh();
     } catch (e) {
       toast(e.message, { bad: true });
-    } finally {
-      scanning = false;
     }
-  });
+  }
 
   async function choosePlaylist(id, label) {
     if (id === playlists.active) return;
@@ -287,6 +262,14 @@
       </div>
       {#key nowName}<h1 class="resolve">{nowName}</h1>{/key}
       {#if nowNote}<span class="muted path">{nowNote}</span>{/if}
+      {#if auth?.enabled && status?.inRotation}
+        <div class="actions">
+          <button class="btn" class:busy={pausing} type="button" disabled={pausing || !cur} aria-pressed={!!status.paused}
+            title={status.paused ? 'Let the matrix move on to the next app' : 'Stay on this app. It keeps updating, so a clock still tells the time'}
+            onclick={togglePause}>{@html status.paused ? PLAY : PAUSE}<span class="label">{status.paused ? 'Play' : 'Pause'}</span></button>
+          <button class="btn primary" class:busy={skipping} type="button" disabled={skipping} title="Move the matrix to the next app right now" onclick={skip}>{@html icons.skip}<span class="label">Skip to next</span></button>
+        </div>
+      {/if}
     </div>
     <div class="hero-side">
       {#if admin && status.canSaveConfig}
@@ -309,7 +292,7 @@
   </div>
 </section>
 
-{#if status && (admin || playlists.playlists.length)}
+{#if status}
   <section class="section">
     <div class="section-head">
       <h2>Playlists</h2>
@@ -319,6 +302,40 @@
       </div>
     </div>
     <div class="playlists">
+      <article class="playlist" class:playing={allOn} aria-label={'All apps' + (allOn ? ', playing' : '')}>
+        <div class="pl-head">
+          <div class="pl-title">
+            {#if allTag}<span class="tag">{allTag}</span>{/if}
+            <h3>All apps</h3>
+            <span class="muted">{allApps.length} app{allApps.length === 1 ? '' : 's'}</span>
+          </div>
+          {#if admin}
+            <div class="actions">
+              <button class="btn small ghost shuffle" type="button" aria-pressed={!!playlists.shuffleAll} title="Play in a random order"
+                onclick={() => setShuffle(null, !playlists.shuffleAll)}>{@html SHUFFLE}<span class="label">Shuffle</span></button>
+              {#if playlists.active}
+                <button class="btn small primary" type="button" title="Play every app in the rotation" onclick={() => choosePlaylist('', '')}>Play</button>
+              {/if}
+              <a class="btn small ghost" href="/library">Library</a>
+            </div>
+          {:else if playlists.shuffleAll}
+            <span class="muted shuffle-note">{@html SHUFFLE} Shuffled</span>
+          {/if}
+        </div>
+        <div class="pl-apps">
+          {#each allApps.slice(0, ALL_SHOWN) as a (a.id)}
+            <figure class="pl-app" class:current={allOn && a.id === cur?.id}>
+              <Thumb id={a.id} />
+              <figcaption>{a.name}</figcaption>
+            </figure>
+          {/each}
+          {#if allApps.length > ALL_SHOWN}
+            <a class="pl-more" href="/library">+{allApps.length - ALL_SHOWN} more</a>
+          {:else if !allApps.length}
+            <span class="muted">No apps yet. <a href="/add">Add some</a></span>
+          {/if}
+        </div>
+      </article>
       {#each playlists.playlists as p, n (p.id)}
         {@const row = rowState(p)}
         <article class="playlist" class:playing={row.on} style:animation-delay="{Math.min(n, 8) * 60}ms" aria-label={p.name + (row.on ? ', playing' : '')}>
@@ -334,8 +351,11 @@
                 </div>
               {/if}
             </div>
+            {#if !admin && p.shuffle}<span class="muted shuffle-note">{@html SHUFFLE} Shuffled</span>{/if}
             {#if admin}
               <div class="actions">
+                <button class="btn small ghost shuffle" type="button" aria-pressed={!!p.shuffle} title="Play in a random order"
+                  onclick={() => setShuffle(p, !p.shuffle)}>{@html SHUFFLE}<span class="label">Shuffle</span></button>
                 {#if !row.slot}
                   <button class="btn small" class:primary={!row.on} type="button"
                     title={row.on ? 'Return to playing all apps' : `Play only the apps in ${p.name}`}
@@ -354,9 +374,6 @@
             {/each}
           </div>
         </article>
-      {:else}
-        <div class="empty">No playlists yet. Group apps from your library to play together or on a schedule.
-          <button class="link" type="button" onclick={() => editor.open(null)}>Create one</button></div>
       {/each}
     </div>
     {#if otherSchedules.length}
@@ -373,55 +390,18 @@
   </section>
 {/if}
 
-<section class="section">
-  <div class="section-head">
-    <h2>Library</h2>
-    <div class="actions">
-      {#if auth?.enabled}
-        <button class="btn ghost" class:busy={scanning} type="button" disabled={scanning} title="Check for new or changed apps and retry failed ones" onclick={rescan}>
-          <span class:spin={scanning} style="display: inline-flex">{@html icons.rescan}</span><span class="label">{scanning ? 'Scanning…' : 'Rescan'}</span>
-        </button>
-      {/if}
-      <a class="btn" href="/add" data-nav="install">{@html icons.plus}<span class="label">Add apps</span></a>
-      {#if auth?.enabled}
-        {#if status?.paused}<button class="btn" type="button" title="The rotation was paused from the matrix’s button" onclick={resume}><span class="label">Resume</span></button>{/if}
-        <button class="btn primary" class:busy={skipping} type="button" disabled={skipping} title="Move the matrix to the next app right now" onclick={skip}>{@html icons.skip}<span class="label">Skip to next</span></button>
-      {/if}
-    </div>
-  </div>
-  <div class="grid">
-    {#if status}
-      {#key generation}
-        {#each apps as app, n (app.id)}
-          {@const t = tileState(app.id)}
-          <LibraryTile {app} {n} current={t.current} resting={t.resting} label={t.label} renderedAt={status.renderedAt} />
-        {:else}
-          <div class="empty">No apps in your library yet.
-            {#if status.canInstall && auth.enabled}<a href="/add">Add apps</a>{:else}Place .star files in star_modules and click Rescan.{/if}</div>
-        {/each}
-      {/key}
-    {/if}
-  </div>
-</section>
-
-{#if failed.length}
+{#if status}
   <section class="section">
-    <div class="section-head">
-      <h2>Failed <span style="color: var(--bad)">{failed.length}</span></h2>
-      <span class="note">Paused while failing · retried automatically</span>
-    </div>
-    <div class="grid wide">
-      {#each failed as f, n (f.module.id)}
-        <a class="tile failed-tile" href={'/app?id=' + encodeURIComponent(f.module.id)}>
-          <Matrix pixels={ERR} style="animation-delay: {n * 1.1}s" />
-          <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 2px 4px">
-            <span class="tile-name">{f.module.name}</span>
-            <span class="error-text">{f.error}</span>
-            <span class="muted" style="font-size: 12px">{retryText(f)}</span>
-          </div>
-        </a>
-      {/each}
-    </div>
+    <a class="library-link" href="/library">
+      <span class="stack" style="gap: .3rem">
+        <h2>Library</h2>
+        <span class="muted">{apps.length} app{apps.length === 1 ? '' : 's'} installed{apps.length - allApps.length ? ` · ${apps.length - allApps.length} out of rotation` : ''}</span>
+      </span>
+      <span class="btn">Open library{@html icons.back.replace('m15 18-6-6 6-6', 'm9 18 6-6-6-6')}</span>
+    </a>
+    {#if failed.length}
+      <a class="notice" href="/library#failed" style="color: inherit; text-decoration: none">{failed.length} app{failed.length === 1 ? ' is' : 's are'} failing and paused. See why in the library.</a>
+    {/if}
   </section>
 {/if}
 

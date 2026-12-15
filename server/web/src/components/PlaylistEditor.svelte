@@ -16,6 +16,7 @@
   let editing = $state(null);
   let shown = $state(false); // the tiles are only built while the dialog is open
   let name = $state('');
+  let shuffle = $state(false);
   let search = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -41,6 +42,7 @@
   export function open(p) {
     editing = p;
     name = p?.name ?? '';
+    shuffle = !!p?.shuffle;
     search = '';
     error = '';
     picks.clear();
@@ -73,7 +75,7 @@
 
   async function save(e) {
     e.preventDefault();
-    const body = { name: name.trim(), apps: [...picks] };
+    const body = { name: name.trim(), apps: [...picks], shuffle };
     const schedProblem = !sched.on ? '' : !days.size ? 'Choose at least one day for the schedule.'
       : !sched.start || !sched.end ? 'Set a start and end time for the schedule.' : '';
     const problem = !body.name ? 'Enter a playlist name.' : !body.apps.length ? 'Select at least one app.' : schedProblem;
@@ -154,6 +156,11 @@
       </div>
       {#if q && !matching.length}<span class="hint">No matching apps.</span>{/if}
     </fieldset>
+
+    <label class="check">
+      <span class="stack" style="gap: 2px">Shuffle<span class="hint" style="font-weight: 400">Plays these apps in a random order, each once before any repeats.</span></span>
+      <input type="checkbox" bind:checked={shuffle}>
+    </label>
 
     <details class="accordion" bind:open={schedOpen}>
       <summary><span>Schedule</span><span class="acc-value">{summary}</span></summary>

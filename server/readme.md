@@ -121,9 +121,10 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | GET | `/api/routines` | | Lists schedules (routines): when they run and which apps or playlist they play |
 | POST | `/api/routines` | ✓ | Creates a schedule: `{"name", "enabled", "days": [0-6, Sunday is 0], "start": "05:00", "end": "06:00", "apps": [ids], "hideOutside", "brightness"}`. Pass `"playlist": id` instead of `apps` to follow a playlist. |
 | PUT / DELETE | `/api/routines/{id}` | ✓ | Updates or deletes a schedule |
-| GET | `/api/playlists` | | `{"active": id or "", "playlists": [{"id", "name", "apps": [ids]}]}` |
-| POST | `/api/playlists` | ✓ | Creates a playlist: `{"name", "apps": [ids]}` |
+| GET | `/api/playlists` | | `{"active": id or "", "shuffleAll", "playlists": [{"id", "name", "apps": [ids], "shuffle"}]}`. `shuffle` plays a playlist in a random order, every app once before any repeats; `shuffleAll` is the same for all apps. |
+| POST | `/api/playlists` | ✓ | Creates a playlist: `{"name", "apps": [ids], "shuffle"}` |
 | PUT / DELETE | `/api/playlists/{id}` | ✓ | Updates or deletes a playlist (playlists used by a schedule can't be deleted) |
+| PUT | `/api/playlists/all` | ✓ | `{"shuffle": true or false}` sets shuffle for "all apps" |
 | PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` selects the active playlist (`""` plays all apps). Active schedules still take priority; the matrix advances right away. |
 | GET | `/api/settings` | | Returns brightness, quiet hours, and playback settings |
 | PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Omitted sections keep their saved values. |
@@ -146,7 +147,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | DELETE | `/api/firmware` | ✓ | Removes the stored firmware |
 | POST | `/api/firmware/check` | ✓ | Looks for a newer firmware release on GitHub now and stores it if there is one; replies like `GET /api/firmware`. `502` with the reason if the check fails |
 | PUT | `/api/firmware/releases` | ✓ | `{"auto": true\|false}` turns the daily check for releases on or off |
-| PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds or resumes the rotation |
+| PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds the matrix on the current app, or lets it move on. A paused app is still rendered afresh each time the matrix asks, so a clock keeps the time. |
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
 | POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"icon", "title", "text", "level", "ms"}`, the card for the panel to show. `did=` marks a press the matrix handled itself |
 | GET | `/api/device/firmware` | device | The stored firmware image, with `X-Firmware-Version` and `X-Firmware-Sha256`; `404` if none |
