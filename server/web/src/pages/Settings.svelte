@@ -90,8 +90,10 @@
     try {
       const before = firmware?.version;
       ({ firmware, releases } = await api('/api/firmware/check', { method: 'POST' }));
-      toast(firmware && firmware.version !== before ? `Fetched firmware ${firmware.version}`
-        : releases.latest ? `Nothing newer than ${releases.latest}` : 'No firmware releases yet');
+      const behind = (await api('/api/devices')).filter((d) => d.update?.newer).length;
+      toast(behind ? `Firmware ${firmware.version} is available for ${behind} device${behind === 1 ? '' : 's'}`
+        : firmware && firmware.version !== before ? `Fetched firmware ${firmware.version}; every device is up to date`
+        : 'Every device is up to date');
       loadDevices();
     } catch (err) {
       toast(err.message, { bad: true });
@@ -136,9 +138,7 @@
     }
   }
 
-  const updateText = (d) => (installing[d.id] ? `Installing firmware ${d.update.version}…`
-    : d.update.newer ? `Firmware ${d.update.version} is available`
-    : `This server holds firmware ${d.update.version}`);
+  const updateText = (d) => (installing[d.id] ? `Installing firmware ${d.update.version}…` : `Firmware ${d.update.version} is available`);
   const untilText = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
   const deviceState = (d) => (!d.lastSeen ? 'Not connected yet'
@@ -412,20 +412,18 @@
             <strong style="overflow-wrap: anywhere">{d.name}</strong>
             <span class="muted" style="font-size: 13px">{deviceState(d)}</span>
             {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
-            {#if d.update}
+            {#if d.update?.newer}
               <span style="font-size: 13px">{updateText(d)}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
             {/if}
           </span>
         </span>
         <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
-          {#if d.update && !installing[d.id]}
+          {#if d.update?.newer && !installing[d.id]}
             <button class="btn small primary" type="button" disabled={!d.online} onclick={() => updateDevice(d, 'install')}>Install update</button>
-            {#if d.update.newer}
-              {#if d.update.snoozedUntil}
-                <button class="btn small" type="button" onclick={() => updateDevice(d, 'remind')}>Show prompt</button>
-              {:else}
-                <button class="btn small" type="button" onclick={() => updateDevice(d, 'snooze')}>Remind me tomorrow</button>
-              {/if}
+            {#if d.update.snoozedUntil}
+              <button class="btn small" type="button" onclick={() => updateDevice(d, 'remind')}>Show prompt</button>
+            {:else}
+              <button class="btn small" type="button" onclick={() => updateDevice(d, 'snooze')}>Remind me tomorrow</button>
             {/if}
           {/if}
           {#if d.online && d.screenOff}<button class="btn small" type="button" onclick={() => wakeDevice(d)}>Turn screen on</button>{/if}
@@ -437,29 +435,41 @@
       {#if devices}<span class="muted" style="font-size: 14px">No paired devices yet. Unpaired matrices can still connect over plain HTTP.</span>{/if}
     {/each}
   </div>
+  <!-- Updates show against each device, and only when there is one. This
+       row is the one place to ask for a check; the rest is tucked away. -->
   {#if firmware !== undefined}
-    <div class="row" style="align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 1rem">
-      <span class="stack" style="gap: 2px; min-width: 0">
-        <strong>Firmware updates</strong>
-        <span class="muted" style="font-size: 13px">
-          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. Paired devices on an older release show a prompt; nothing installs until you say so.
-          {:else}Upload a <span class="mono">firmware.bin</span> to offer it to paired devices over the air.{/if}
-        </span>
+    <details class="fw-options">
+      <summary>
+        <span>Firmware options</span>
+        {#if releases?.error}<span style="color: var(--bad)">The last check for updates failed</span>{/if}
         {#if releases?.available}
-          <label class="muted" style="font-size: 13px; display: flex; align-items: center; gap: .5rem; margin-top: .25rem">
+          <button class="btn small" class:busy={checking} type="button" disabled={checking} style="margin-left: auto"
+            onclick={(e) => { e.preventDefault(); checkReleases(); }}><span class="label">{checking ? 'Checking…' : 'Check for updates now'}</span></button>
+        {/if}
+      </summary>
+      <div class="stack" style="gap: .9rem; padding-top: .9rem">
+        <span class="muted" style="font-size: 13px">
+          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. A device on an older release shows a prompt; nothing installs until you say so.
+          {:else}This server holds no firmware yet.{/if}
+        </span>
+        {#if releases?.error}<span style="font-size: 13px; color: var(--bad)">{releases.error}</span>{/if}
+        {#if releases?.available}
+          <label class="muted" style="font-size: 13px; display: flex; align-items: center; gap: .5rem">
             <input type="checkbox" checked={releases.auto} onchange={(e) => setAutoReleases(e.target.checked)}>
             <span>Fetch new releases from <span class="mono">{releases.repo}</span> once a day{#if releases.checkedAt}<span class="faint" style="margin-left: .35em">· checked {fmtAgo(releases.checkedAt)}{releases.latest ? `, latest is ${releases.latest}` : ''}</span>{/if}</span>
           </label>
-          {#if releases.error}<span style="font-size: 13px; color: var(--bad, #ff6e78)">{releases.error}</span>{/if}
         {/if}
-      </span>
-      <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
-        <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
-        <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Replace' : 'Upload firmware'}</span></button>
-        {#if releases?.available}<button class="btn small" class:busy={checking} type="button" disabled={checking} onclick={checkReleases}><span class="label">{checking ? 'Checking…' : 'Check now'}</span></button>{/if}
-        {#if firmware}<button class="btn small danger" type="button" onclick={removeFirmware}>Remove</button>{/if}
-      </span>
-    </div>
+        <span style="display: flex; gap: .5rem; flex-wrap: wrap">
+          <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
+          <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Upload other firmware' : 'Upload firmware'}</span></button>
+          {#if firmware}<button class="btn small danger" type="button" onclick={removeFirmware}>Remove stored firmware</button>{/if}
+          <!-- A device on a build that isn't a numbered release is never prompted, but can still be given the stored firmware. -->
+          {#each (devices ?? []).filter((d) => d.update && !d.update.newer && !installing[d.id]) as d (d.id)}
+            <button class="btn small" type="button" disabled={!d.online} onclick={() => updateDevice(d, 'install')}>Install {d.update.version} on {d.name}</button>
+          {/each}
+        </span>
+      </div>
+    </details>
   {/if}
   {#if tls}
     <div class="notice info" style="flex-direction: column; gap: .4rem">

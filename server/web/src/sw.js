@@ -7,7 +7,7 @@
 
 const FILES = __FILES__; // filled in by the build (vite.config.js)
 const CACHE = 'byteboard-' + __VERSION__;
-const PAGES = ['/', '/app', '/add', '/settings', '/react', '/login'];
+const PAGES = ['/', '/library', '/app', '/add', '/settings', '/react', '/login'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

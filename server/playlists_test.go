@@ -1,7 +1,14 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -215,5 +222,120 @@ func TestAppTakenOutOfRotation(t *testing.T) {
 	}
 	if got := renders(t, h, 6); len(got) != 3 {
 		t.Fatalf("after putting back = %v", got)
+	}
+}
+
+func TestShuffleGivesEveryAppATurn(t *testing.T) {
+	_, h, _ := storeServer(t, []string{"a.star", "b.star", "c.star", "d.star", "e.star"})
+	if rec := do(h, "PUT", "/api/playlists/all", `{"shuffle":true}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous shuffle: %d", rec.Code)
+	}
+	if rec := do(h, "PUT", "/api/playlists/all", `{"shuffle":true}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("shuffle all: %d %s", rec.Code, rec.Body)
+	}
+	if !decode[Playlists](t, do(h, "GET", "/api/playlists", "", nil)).ShuffleAll {
+		t.Fatal("shuffle isn't reported")
+	}
+
+	// Three times round: each round holds every app once, what plays is
+	// what "up next" said, nothing plays twice running, and the order isn't
+	// the library's every time.
+	var rounds [][]string
+	last := ""
+	for range 3 {
+		var round []string
+		for range 5 {
+			next := decode[statusView](t, do(h, "GET", "/api/status", "", nil)).Next
+			_, got := execute(t, h)
+			if len(next) == 0 || !strings.HasSuffix(next[0].ID, got) {
+				t.Fatalf("up next said %+v, played %s", next, got)
+			}
+			if got == last {
+				t.Fatalf("%s played twice running", got)
+			}
+			last = got
+			round = append(round, got)
+		}
+		sorted := slices.Sorted(slices.Values(round))
+		if !slices.Equal(sorted, []string{"a.star", "b.star", "c.star", "d.star", "e.star"}) {
+			t.Fatalf("a round was %v", round)
+		}
+		rounds = append(rounds, round)
+	}
+	inOrder := []string{"a.star", "b.star", "c.star", "d.star", "e.star"}
+	if slices.Equal(rounds[0], inOrder) && slices.Equal(rounds[1], inOrder) && slices.Equal(rounds[2], inOrder) {
+		t.Fatal("three rounds in the library's order: not shuffled")
+	}
+
+	// Off again: back to the library's order from wherever it is.
+	do(h, "PUT", "/api/playlists/all", `{"shuffle":false}`, bearer)
+	_, first := execute(t, h)
+	_, second := execute(t, h)
+	if i := slices.Index(inOrder, first); second != inOrder[(i+1)%5] {
+		t.Fatalf("in order again, but %s was followed by %s", first, second)
+	}
+}
+
+func TestPlaylistShuffleIsItsOwn(t *testing.T) {
+	_, h, _ := storeServer(t, []string{"a.star", "b.star", "c.star"})
+	rec := do(h, "POST", "/api/playlists", `{"name":"Mix","apps":["local/a.star","local/b.star"],"shuffle":true}`, bearer)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", rec.Code, rec.Body)
+	}
+	p := decode[Playlist](t, rec)
+	if !p.Shuffle {
+		t.Fatal("shuffle wasn't kept")
+	}
+	if rec := do(h, "PUT", "/api/playlists/active", `{"id":"`+p.ID+`"}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("choose: %d", rec.Code)
+	}
+	seen := map[string]int{}
+	for range 8 {
+		_, got := execute(t, h)
+		seen[got]++
+	}
+	if seen["a.star"] != 4 || seen["b.star"] != 4 || seen["c.star"] != 0 {
+		t.Fatalf("shuffled playlist played %v", seen)
+	}
+}
+
+// tickingRenderer draws something different every time, as a clock does.
+type tickingRenderer struct{ n *atomic.Int64 }
+
+func (r tickingRenderer) Schema(context.Context, Module) (json.RawMessage, error) {
+	return json.RawMessage(`{"version":"1","schema":[]}`), nil
+}
+
+func (r tickingRenderer) Render(_ context.Context, m Module) ([]byte, error) {
+	return fmt.Appendf(nil, "%s #%d", filepath.Base(m.StarFilePath), r.n.Add(1)), nil
+}
+
+func TestPausedAppIsRenderedAfresh(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "clock.star"), "")
+	writeFile(t, filepath.Join(dir, "other.star"), "")
+	s, err := NewServer(dir, tickingRenderer{new(atomic.Int64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := s.Routes(NewAuth(testPassword))
+
+	_, first := execute(t, h)
+	if rec := do(h, "PUT", "/api/playback", `{"paused":true}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("pause: %d %s", rec.Code, rec.Body)
+	}
+	_, second := execute(t, h)
+	_, third := execute(t, h)
+	if !strings.HasPrefix(second, "clock.star") || !strings.HasPrefix(third, "clock.star") {
+		t.Fatalf("paused on %q, then showed %q and %q", first, second, third)
+	}
+	if second == first || third == second {
+		t.Fatalf("paused app wasn't rendered again: %q, %q, %q", first, second, third)
+	}
+	if rec := do(h, "PUT", "/api/playback", `{"paused":false}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("play: %d", rec.Code)
+	}
+	if _, next := execute(t, h); !strings.HasPrefix(next, "other.star") {
+		t.Fatalf("after play it showed %q", next)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"slices"
 	"sync"
@@ -73,13 +74,14 @@ type Server struct {
 	tls             *TLSInfo // nil: HTTPS is off
 
 	// Buttons (buttons.go).
-	paused      bool                    // the rotation is held on the current app
-	previous    string                  // the app shown before the current one
-	override    *brightnessOverride     // a brightness chosen from a button
-	deviceRev   int64                   // bumped when one device's own state changes
-	wake        map[string]int64        // device ID -> times the dashboard woke its panel
-	lastPress   map[string]time.Time    // device ID -> its last button press
-	pendingWifi map[string]*pendingWifi // device ID -> a WiFi code waiting to be collected
+	paused         bool                    // the rotation is held on the current app
+	pausedByButton bool                    // that pause came from a device's button, not the dashboard
+	previous       string                  // the app shown before the current one
+	override       *brightnessOverride     // a brightness chosen from a button
+	deviceRev      int64                   // bumped when one device's own state changes
+	wake           map[string]int64        // device ID -> times the dashboard woke its panel
+	lastPress      map[string]time.Time    // device ID -> its last button press
+	pendingWifi    map[string]*pendingWifi // device ID -> a WiFi code waiting to be collected
 
 	// Reactions (reactions.go).
 	reacting      map[string]*activeReaction // device ID -> the reaction on its panel
@@ -95,6 +97,10 @@ type Server struct {
 	releases      releaseState         // the checks for releases on GitHub (releases.go)
 	releaseMu     sync.Mutex           // one check at a time
 	firmwareRepo  string               // owner/repo whose releases are fetched
+
+	// Shuffle (nextShuffledLocked).
+	upNext []string        // the apps drawn to play next, in order
+	pick   func(n int) int // a random number below n
 
 	previewSem chan struct{} // limits concurrent preview renders
 
@@ -150,6 +156,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		snoozed:       map[string]time.Time{},
 		install:       map[string]int64{},
 		firmwareRepo:  defaultFirmwareRepo,
+		pick:          rand.IntN,
 		lastServed:    map[string]*Frame{},
 	}
 	for _, o := range opts {
@@ -228,16 +235,37 @@ func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, e
 // moved to the failed list and the next one is tried, until one succeeds or
 // none are left.
 //
-// While playback is paused from a button, it returns the current frame again
-// instead of moving on.
+// While playback is paused it stays on the current app instead of moving
+// on, but renders it afresh, so a clock paused on keeps the time.
 func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
 	s.mu.Lock()
-	if cur := s.current; s.paused && cur != nil {
-		s.mu.Unlock()
+	cur, paused := s.current, s.paused
+	s.mu.Unlock()
+	if !paused || cur == nil {
+		return s.renderNextNow(ctx)
+	}
+	s.renderMu.Lock()
+	defer s.renderMu.Unlock()
+	// The app as it is now: its settings may have changed since. Something
+	// that isn't in the library (a message) just stays as it was.
+	m, inRotation, gen, ok := s.lookup(cur.Module.ID)
+	if !ok || !inRotation {
 		return cur.Module, cur.Image, nil
 	}
-	s.mu.Unlock()
-	return s.renderNextNow(ctx)
+	img, took, err := s.render(ctx, m)
+	if ctx.Err() != nil {
+		return Module{}, nil, ctx.Err()
+	}
+	if err != nil {
+		slog.Warn("couldn't refresh the paused app; keeping its last picture", "module", m.ID, "err", err)
+		return cur.Module, cur.Image, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if gen == s.generation && s.paused {
+		s.setCurrent(m, img, took)
+	}
+	return m, img, nil
 }
 
 // renderNextNow moves on to the next app whether or not playback is paused:
@@ -270,7 +298,7 @@ func (s *Server) renderNextNow(ctx context.Context) (Module, []byte, error) {
 			continue
 		}
 		if err == nil {
-			s.index = (idx + 1) % len(s.modules)
+			s.playedLocked(idx, m.ID)
 			s.setCurrent(m, img, took)
 			s.mu.Unlock()
 			return m, img, nil
@@ -283,6 +311,13 @@ func (s *Server) renderNextNow(ctx context.Context) (Module, []byte, error) {
 // eligibleLocked says which apps the schedule lets play right now.
 // Caller holds s.mu.
 func (s *Server) eligibleLocked() (Plan, func(string) bool) {
+	plan, ok, _ := s.rotationLocked()
+	return plan, ok
+}
+
+// rotationLocked is eligibleLocked plus whether what is playing (a routine's
+// playlist, the chosen playlist, or all apps) is set to shuffle.
+func (s *Server) rotationLocked() (Plan, func(string) bool, bool) {
 	plan := s.planLocked()
 	// An app taken out of the rotation is, for this purpose, not there: no
 	// routine or playlist brings it up.
@@ -298,7 +333,10 @@ func (s *Server) eligibleLocked() (Plan, func(string) bool) {
 	// rotation, if any of its apps can play.
 	for _, r := range plan.Active {
 		if slices.ContainsFunc(r.Apps, func(id string) bool { return exists[id] }) {
-			return plan, ok
+			shuffle := slices.ContainsFunc(plan.Active, func(r Routine) bool {
+				return slices.ContainsFunc(s.playlists.Playlists, func(p Playlist) bool { return p.ID == r.Playlist && p.Shuffle })
+			})
+			return plan, ok, shuffle
 		}
 	}
 	if apps := s.playlistAppsLocked(); apps != nil {
@@ -309,10 +347,10 @@ func (s *Server) eligibleLocked() (Plan, func(string) bool) {
 			}
 		}
 		if len(in) > 0 {
-			return plan, func(id string) bool { return in[id] }
+			return plan, func(id string) bool { return in[id] }, s.activePlaylistLocked().Shuffle
 		}
 	}
-	return plan, ok
+	return plan, ok, s.playlists.ShuffleAll
 }
 
 // nextEligibleLocked is the index of the skip-th app, counting from s.index,
@@ -324,7 +362,11 @@ func (s *Server) nextEligibleLocked(skip int) int {
 	if s.index >= len(s.modules) {
 		s.index = 0
 	}
-	_, ok := s.eligibleLocked()
+	_, ok, shuffle := s.rotationLocked()
+	if shuffle {
+		return s.nextShuffledLocked(skip, ok)
+	}
+	s.upNext = nil // nothing is drawn ahead when playing in order
 	for k := 0; k < len(s.modules); k++ {
 		i := (s.index + k) % len(s.modules)
 		if ok(s.modules[i].ID) {
@@ -335,6 +377,54 @@ func (s *Server) nextEligibleLocked(skip int) int {
 		}
 	}
 	return -1
+}
+
+// nextShuffledLocked is nextEligibleLocked when what is playing is
+// shuffled. The apps to come are drawn at random and kept in s.upNext, so
+// "up next" on the dashboard is what will play. They are drawn a round at a
+// time, each round holding every app once. Caller holds s.mu.
+func (s *Server) nextShuffledLocked(skip int, ok func(string) bool) int {
+	var can []string
+	for _, m := range s.modules {
+		if ok(m.ID) {
+			can = append(can, m.ID)
+		}
+	}
+	if skip >= len(can) {
+		return -1
+	}
+	// What was drawn before may no longer be playable.
+	s.upNext = slices.DeleteFunc(s.upNext, func(id string) bool { return !slices.Contains(can, id) })
+	for len(s.upNext) <= skip {
+		// Another time round: every app once, in a fresh random order, not
+		// starting with the app that would come just before it.
+		round := slices.Clone(can)
+		for i := len(round) - 1; i > 0; i-- {
+			j := s.pick(i + 1)
+			round[i], round[j] = round[j], round[i]
+		}
+		before := ""
+		if n := len(s.upNext); n > 0 {
+			before = s.upNext[n-1]
+		} else if s.current != nil {
+			before = s.current.Module.ID
+		}
+		if len(round) > 1 && round[0] == before {
+			round[0], round[1] = round[1], round[0]
+		}
+		s.upNext = append(s.upNext, round...)
+	}
+	return s.indexOf(s.upNext[skip])
+}
+
+// playedLocked notes that the app at idx was just shown, so the rotation
+// moves past it. Caller holds s.mu.
+func (s *Server) playedLocked(idx int, id string) {
+	s.index = (idx + 1) % len(s.modules)
+	// Its turn in this round is used, whether it came up or was asked for.
+	if i := slices.Index(s.upNext, id); i >= 0 {
+		s.upNext = slices.Delete(s.upNext, i, i+1)
+	}
 }
 
 // failLocked moves the module at idx to the failed list. s.index then points
@@ -451,7 +541,7 @@ func (s *Server) Show(ctx context.Context, id string) (Module, error) {
 		s.failLocked(idx, m, err)
 		return Module{}, err
 	}
-	s.index = (idx + 1) % len(s.modules)
+	s.playedLocked(idx, m.ID)
 	s.setCurrent(m, img, took)
 	s.queued = s.current
 	return m, nil
@@ -541,6 +631,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("POST /api/routines", auth.Require(s.handleCreateRoutine))
 	mux.HandleFunc("GET /api/playlists", s.handlePlaylists)
 	mux.HandleFunc("POST /api/playlists", auth.Require(s.handleCreatePlaylist))
+	mux.HandleFunc("PUT /api/playlists/all", auth.Require(s.handleAllApps))
 	mux.HandleFunc("PUT /api/playlists/active", auth.Require(s.handleActivePlaylist))
 	mux.HandleFunc("PUT /api/playlists/{id}", auth.Require(s.handleUpdatePlaylist))
 	mux.HandleFunc("DELETE /api/playlists/{id}", auth.Require(s.handleDeletePlaylist))

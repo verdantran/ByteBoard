@@ -20,11 +20,16 @@ type Playlist struct {
 	ID   string   `json:"id"`
 	Name string   `json:"name"`
 	Apps []string `json:"apps"`
+	// Shuffle plays its apps in a random order instead of the library's.
+	Shuffle bool `json:"shuffle,omitempty"`
 }
 
 type Playlists struct {
-	Active    string     `json:"active"` // a playlist's ID, or "" for all apps
-	Playlists []Playlist `json:"playlists"`
+	Active string `json:"active"` // a playlist's ID, or "" for all apps
+	// ShuffleAll is the shuffle option of "all apps", the playlist that is
+	// always there.
+	ShuffleAll bool       `json:"shuffleAll,omitempty"`
+	Playlists  []Playlist `json:"playlists"`
 }
 
 const (
@@ -102,7 +107,7 @@ func (s *Store) SavePlaylists(p Playlists) error {
 
 func (s *Server) handlePlaylists(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	p := Playlists{Active: s.playlists.Active, Playlists: slices.Clone(s.playlists.Playlists)}
+	p := Playlists{Active: s.playlists.Active, ShuffleAll: s.playlists.ShuffleAll, Playlists: slices.Clone(s.playlists.Playlists)}
 	s.mu.Unlock()
 	if p.Playlists == nil {
 		p.Playlists = []Playlist{}
@@ -131,7 +136,7 @@ func (s *Server) changePlaylists(change func(*Playlists) (int, string)) (int, st
 		return http.StatusServiceUnavailable, "Playlists require a writable data folder (DATA_DIR)."
 	}
 	s.mu.Lock()
-	next := Playlists{Active: s.playlists.Active, Playlists: slices.Clone(s.playlists.Playlists)}
+	next := Playlists{Active: s.playlists.Active, ShuffleAll: s.playlists.ShuffleAll, Playlists: slices.Clone(s.playlists.Playlists)}
 	before := s.playlistAppsLocked()
 	if status, msg := change(&next); status != 0 {
 		s.mu.Unlock()
@@ -247,6 +252,24 @@ func (s *Server) handleActivePlaylist(w http.ResponseWriter, r *http.Request) {
 			return http.StatusNotFound, "Playlist not found."
 		}
 		ps.Active = body.ID
+		return 0, ""
+	}) {
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleAllApps sets the options of "all apps": {"shuffle": true or false}.
+func (s *Server) handleAllApps(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Shuffle *bool `json:"shuffle"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Shuffle == nil {
+		http.Error(w, `Expected {"shuffle": true or false}.`, http.StatusBadRequest)
+		return
+	}
+	if s.savePlaylists(w, func(ps *Playlists) (int, string) {
+		ps.ShuffleAll = *body.Shuffle
 		return 0, ""
 	}) {
 		w.WriteHeader(http.StatusNoContent)
