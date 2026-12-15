@@ -205,7 +205,7 @@ func configArgs(data []byte) ([]string, error) {
 		// The id becomes the start of a pixlet argument, so it must not be
 		// able to pass for one of pixlet's own options.
 		if !validConfigID(e.ID) {
-			return nil, fmt.Errorf("config id %q may only use letters, digits, '_', '-' and '.', and must start with a letter or '_'", e.ID)
+			return nil, fmt.Errorf("config id %q may only use letters, digits, '_', '-' and '.', and must start with a letter, digit or '_'", e.ID)
 		}
 		args = append(args, e.ID+"="+configValue(e.Value))
 	}
@@ -319,13 +319,16 @@ func titleCase(s string) string {
 // validConfigID reports whether id is safe to put in front of "=value" on
 // pixlet's command line: a name, never something starting with "-".
 func validConfigID(id string) bool {
+	if id == "$tz" { // Pixlet's built-in timezone setting.
+		return true
+	}
 	if len(id) > 100 {
 		return false
 	}
 	for i, c := range id {
 		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_':
-		case i > 0 && (c >= '0' && c <= '9' || c == '-' || c == '.'):
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '_':
+		case i > 0 && (c == '-' || c == '.'):
 		default:
 			return false
 		}

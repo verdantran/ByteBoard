@@ -4,6 +4,7 @@ __pycache__/
 !enclosure/byteboard_enclosure.stl
 .vscode/
 .DS_Store
+.tools/
 
 # Secrets and local settings: never commit these.
 .env

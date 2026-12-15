@@ -242,8 +242,9 @@ func TestBearerGuessesAreLimited(t *testing.T) {
 
 func TestConfigIDsCannotBePixletOptions(t *testing.T) {
 	for id, want := range map[string]bool{
-		"api_key": true, "station.id": true, "show-seconds": true, "_x": true, "A1": true,
-		"--output": false, "-o": false, "1st": false, "a b": false, "a=b": false, "": false, ".hidden": false,
+		"api_key": true, "station.id": true, "show-seconds": true, "_x": true, "A1": true, "$tz": true,
+		"24hour": true, "1st": true, "2fa.enabled": true,
+		"--output": false, "-o": false, "a b": false, "a=b": false, "": false, ".hidden": false, "$other": false,
 	} {
 		if got := validConfigID(id); got != want {
 			t.Errorf("validConfigID(%q) = %v, want %v", id, got, want)
