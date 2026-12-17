@@ -96,10 +96,14 @@ The matrix runs ByteBoard's hdk firmware (`../firmware`). Changing anything belo
 - **Paired:** HTTPS to `TLS_PORT`, pinning the server's certificate, with `Authorization: Bearer bbd_…`,
   `X-Firmware-Version` and `X-Device-MAC` on every request.
   - `GET /api/device/events?v=<version>` (no `v` on first call): JSON `{"version", "brightness", "display":
-    {"dwellSeconds", "maxHoldSeconds", "transition", "transitionMs", "splash"}, "advance"}`. Held up to 25 s when
+    {"dwellSeconds", "maxHoldSeconds", "transition", "transitionMs", "splash", "idleWhenDark"}, "advance"}`. Held up to 25 s when
     nothing has changed. A change in `advance` means fetch the next image now. Transition and splash names match the
     firmware's effects (`splashStyles` here, `effects_splash_from_name` there); adding one needs both sides.
   - `GET /api/device/next`: WebP (or `204`) plus `X-Brightness` and `X-App-Id`, like `/api/apps/execute`.
+  - With `idleWhenDark`, the firmware stops asking for images while its panel is off or at brightness 0 (after its
+    first image; a change in `advance` is still fetched) and asks at once when lit again. For firmware that doesn't
+    know the setting, and for unpaired boards, the server answers with the current frame and runs nothing
+    (`darkLocked`).
   - The events reply also carries, for that device: `"buttons": {"short": {"action", "minutes"}, "long": {…}}`
     (the firmware carries out `screen`, `wifi`, `status` and `timer` itself and reports every other action),
     `"wake"` (a change means turn the panel back on), `"wifiCode": "pending"` (collect it now) and

@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -334,4 +335,63 @@ func waitForWaiting(t *testing.T, s *Server) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("no events request started waiting")
+}
+
+func TestDarkMatrixRestsWhenAsked(t *testing.T) {
+	_, h, _ := storeServer(t, []string{"a.star", "b.star", "c.star"})
+	_, token := pair(t, h, "Kitchen")
+	next := func(screen string) string {
+		t.Helper()
+		rec := deviceDo(h, "/api/device/next", token, map[string]string{"X-Screen": screen})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("next: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	set := func(body string) {
+		t.Helper()
+		if rec := do(h, "PUT", "/api/settings", body, bearer); rec.Code >= 300 {
+			t.Fatalf("settings: %d %s", rec.Code, rec.Body)
+		}
+	}
+	display := func(idle bool) string {
+		return fmt.Sprintf(`"display":{"dwellSeconds":10,"maxHoldSeconds":60,"transition":"random","transitionMs":500,"splash":"plasma","idleWhenDark":%v}`, idle)
+	}
+
+	// Off by default: a dark panel is still served the rotation.
+	if a, b := next("off"), next("off"); a != "a.star" || b != "b.star" {
+		t.Fatalf("setting off: %q then %q", a, b)
+	}
+
+	// On: with the panel turned off, or at 0%, the same frame and no render.
+	set(`{` + display(true) + `}`)
+	if st := decode[DeviceState](t, deviceDo(h, "/api/device/events", token, nil)); !st.Display.IdleWhenDark {
+		t.Fatal("the device isn't told to rest")
+	}
+	if a, b := next("off"), next("off"); a != "b.star" || b != "b.star" {
+		t.Fatalf("panel off: %q then %q, want b.star twice", a, b)
+	}
+	if got := next("on"); got != "c.star" {
+		t.Fatalf("panel on: %q, want c.star", got)
+	}
+	set(`{"brightness":0,` + display(true) + `}`)
+	if a, b := next("on"), next("on"); a != "c.star" || b != "c.star" {
+		t.Fatalf("0%%: %q then %q, want c.star twice", a, b)
+	}
+	if _, body := execute(t, h); body != "c.star" {
+		t.Fatalf("unpaired at 0%%: %q, want c.star", body)
+	}
+	// A skip from the dashboard still gets through.
+	if rec := do(h, "POST", "/api/apps/skip", "", bearer); rec.Code >= 300 {
+		t.Fatalf("skip: %d %s", rec.Code, rec.Body)
+	}
+	if got := next("on"); got != "a.star" {
+		t.Fatalf("after a skip: %q, want a.star", got)
+	}
+
+	// Lit again: the rotation carries on.
+	set(`{"brightness":40,` + display(true) + `}`)
+	if got := next("on"); got != "b.star" {
+		t.Fatalf("lit again: %q, want b.star", got)
+	}
 }

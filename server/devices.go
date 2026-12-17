@@ -291,7 +291,7 @@ func (s *Server) handleDeviceEvents(w http.ResponseWriter, r *http.Request, d De
 
 func (s *Server) handleDeviceNext(w http.ResponseWriter, r *http.Request, d Device) {
 	s.setBrightnessHeader(w)
-	m, img, err := s.nextForDevice(r, d.ID)
+	m, img, err := s.nextForDevice(r, d.ID, r.Header.Get("X-Screen") == "off")
 	switch {
 	case errors.Is(err, errNoModules):
 		w.WriteHeader(http.StatusNoContent)
@@ -311,7 +311,11 @@ func (s *Server) handleDeviceNext(w http.ResponseWriter, r *http.Request, d Devi
 //
 // A reaction sent to this device comes before either, and when it ends the
 // device is handed back what it was playing (reactions.go).
-func (s *Server) nextForDevice(r *http.Request, device string) (Module, []byte, error) {
+//
+// screenOff says the device's panel is turned off. With "idle when dark" set
+// and nothing to be seen, firmware that still asks is handed the current
+// frame again, and no app is run.
+func (s *Server) nextForDevice(r *http.Request, device string, screenOff bool) (Module, []byte, error) {
 	s.mu.Lock()
 	if f := s.reactionForLocked(device); f != nil {
 		s.mu.Unlock()
@@ -319,6 +323,10 @@ func (s *Server) nextForDevice(r *http.Request, device string) (Module, []byte, 
 	}
 	queued := s.queued
 	s.queued = nil
+	if cur := s.current; queued == nil && cur != nil && s.darkLocked(screenOff) {
+		s.mu.Unlock()
+		return cur.Module, cur.Image, nil
+	}
 	s.mu.Unlock()
 	m, img := Module{}, []byte(nil)
 	var err error

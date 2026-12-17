@@ -114,6 +114,9 @@ static void apply_splash(const char *name, bool preview) {
 
 // Set from the events task, read by the fetch loop.
 static volatile int s_dwell_ms = DEFAULT_DWELL_MS;
+// The server's "idleWhenDark": stop asking for images while the panel
+// shows nothing (turned off, or brightness 0).
+static volatile bool s_idle_when_dark = false;
 
 // The last "wake" counter seen; a change means turn the panel back on.
 static double s_wake;
@@ -248,6 +251,8 @@ static int apply_state(struct remote_session *session, const char *body,
     if (cJSON_IsObject(d)) {
       s_dwell_ms = json_int(d, "dwellSeconds", 10, 1, 3600) * 1000;
       int hold_ms = json_int(d, "maxHoldSeconds", 60, 1, 3600) * 1000;
+      s_idle_when_dark =
+          cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(d, "idleWhenDark"));
       const cJSON *t = cJSON_GetObjectItemCaseSensitive(d, "transition");
       int transition =
           transition_from_name(cJSON_IsString(t) ? t->valuestring : NULL);
@@ -463,6 +468,8 @@ void device_run(const struct device_config *cfg) {
 
   TickType_t last = 0;
   int wait_ms = 0;
+  bool fetched = false;  // the first image is fetched whatever the panel shows
+  bool idle = false;
   for (;;) {
     bool now = false;
     if (s_events != NULL) {
@@ -479,10 +486,25 @@ void device_run(const struct device_config *cfg) {
     bool due = xTaskGetTickCount() - last >= pdMS_TO_TICKS(wait_ms) &&
                gfx_ready_for_next(s_dwell_ms);
     if (ota_busy()) continue;  // the connection and the panel are the update's
+    // Nobody can see the panel: leave the server alone until they can. The
+    // events connection stays open, so a change of brightness still
+    // arrives, and anything the server asks for outright is still fetched.
+    bool dark = fetched && s_idle_when_dark && display_is_dark();
+    if (dark && !now) {
+      if (!idle) ESP_LOGI(TAG, "Panel is dark: not fetching images");
+      idle = true;
+      continue;
+    }
+    if (idle && !dark) {
+      ESP_LOGI(TAG, "Panel is lit again: fetching");
+      idle = false;
+      due = true;  // what is on the panel is as old as the dark was long
+    }
     if (!now && !due) {
       continue;
     }
     wait_ms = fetch_next(now);
+    fetched = true;
     last = xTaskGetTickCount();
 
   }

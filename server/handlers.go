@@ -60,7 +60,8 @@ func (s *Server) handleExecute(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	now := time.Now()
 	cur := s.current
-	early := cur != nil && now.Sub(s.executedAt) < s.executeGap
+	// With "idle when dark" set and the panel at 0%, nothing is run at all.
+	early := cur != nil && (now.Sub(s.executedAt) < s.executeGap || s.darkLocked(false))
 	if !early {
 		s.executedAt = now
 	}

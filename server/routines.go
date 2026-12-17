@@ -20,6 +20,13 @@ func (s *Server) setBrightnessHeader(w http.ResponseWriter) {
 	w.Header().Set(brightnessHeader, strconv.Itoa(p.Brightness))
 }
 
+// darkLocked says whether rendering can rest: the "idle when dark" setting
+// is on, and the matrix asking shows nothing (its panel is turned off, or
+// the brightness is 0). Caller holds s.mu.
+func (s *Server) darkLocked(screenOff bool) bool {
+	return s.settings.Display.IdleWhenDark && (screenOff || s.planLocked().Brightness == 0)
+}
+
 type activeRoutine struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

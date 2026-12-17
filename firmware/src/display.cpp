@@ -2,6 +2,7 @@
 // Modified by ByteBoard contributors, 2026: fade brightness changes; lock the panel between drawing and brightness; use panel size constants; 1% maps to the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blank the panel from a button, keeping the brightness asked for
 // Modified by ByteBoard contributors, 2026: draw the picture upside down on request
+// Modified by ByteBoard contributors, 2026: display_is_dark
 
 #include "display.h"
 
@@ -104,6 +105,8 @@ void display_set_brightness(int pct) {
   _target = level;
   if (_fadeTask) xTaskNotifyGive(_fadeTask);
 }
+
+bool display_is_dark(void) { return _blank || _wanted == 0; }
 
 void display_set_blank(int blank) {
   blank = blank ? 1 : 0;
