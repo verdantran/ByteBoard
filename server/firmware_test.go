@@ -154,6 +154,25 @@ func TestFirmwareUpdateFlow(t *testing.T) {
 		t.Fatalf("install when up to date: %d", code)
 	}
 
+	// A later version arrives. The install asked for before was for 1.3.0:
+	// this one waits to be asked for itself.
+	if rec := do(h, "PUT", "/api/firmware", fakeFirmware("1.4.0"), bearer); rec.Code >= 300 {
+		t.Fatalf("upload 1.4.0: %d %s", rec.Code, rec.Body)
+	}
+	if u := event(map[string]string{"X-Firmware-Version": "1.3.0"}); u == nil || u.Version != "1.4.0" || u.Install != 0 || !u.Prompt {
+		t.Fatalf("a new version installed itself: %+v", u)
+	}
+	now = now.Add(time.Second)
+	if code := update("install"); code != http.StatusNoContent {
+		t.Fatalf("install 1.4.0: %d", code)
+	}
+	if u := event(map[string]string{"X-Firmware-Version": "1.3.0"}); u == nil || u.Install != now.UnixMilli() {
+		t.Fatalf("update after asking for 1.4.0 = %+v", u)
+	}
+	if rec := do(h, "PUT", "/api/firmware", fakeFirmware("1.3.0"), bearer); rec.Code >= 300 {
+		t.Fatalf("upload 1.3.0 again: %d %s", rec.Code, rec.Body)
+	}
+
 	// The image and its details survive a restart.
 	st, err := OpenStore(dataDir)
 	if err != nil {
