@@ -2,7 +2,7 @@
 // Modified by ByteBoard contributors, 2026: fade brightness changes; lock the panel between drawing and brightness; use panel size constants; 1% maps to the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blank the panel from a button, keeping the brightness asked for
 // Modified by ByteBoard contributors, 2026: draw the picture upside down on request
-// Modified by ByteBoard contributors, 2026: display_is_dark
+// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for
 
 #include "display.h"
 
@@ -42,6 +42,16 @@ static int _level = DISPLAY_DEFAULT_BRIGHTNESS;
 static volatile int _wanted = DISPLAY_DEFAULT_BRIGHTNESS;
 static volatile int _blank = 0;
 static volatile int _fadeMs = DISPLAY_FADE_MS;
+// display_light_for: the panel is kept lit until this tick.
+static volatile int _lit = 0;
+static volatile TickType_t _litUntil = 0;
+
+// The level the panel should be at, from all of the above.
+static int level_now(void) {
+  int level = _blank ? 0 : _wanted;
+  if (_lit && level < DISPLAY_DEFAULT_BRIGHTNESS) level = DISPLAY_DEFAULT_BRIGHTNESS;
+  return level;
+}
 
 static void apply_brightness(int level) {
   xSemaphoreTake(_lock, portMAX_DELAY);
@@ -59,7 +69,14 @@ static int from_perceived(float p) { return (int)(255.0f * p * p + 0.5f); }
 static void fade_loop(void *arg) {
   const TickType_t step = pdMS_TO_TICKS(20);
   for (;;) {
-    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // sleep until asked to fade
+    // Sleep until asked to fade; while the panel is held lit, also look in
+    // now and then to see whether that has ended.
+    ulTaskNotifyTake(pdTRUE, _lit ? pdMS_TO_TICKS(200) : portMAX_DELAY);
+    if (_lit && (int32_t)(xTaskGetTickCount() - _litUntil) >= 0) {
+      _lit = 0;
+      _fadeMs = DISPLAY_FADE_MS;
+      _target = level_now();
+    }
     int to = _target;
     if (to == _level) continue;
     float p0 = perceived(_level), p1 = perceived(to);
@@ -102,7 +119,15 @@ void display_set_brightness(int pct) {
   _wanted = level;
   if (_blank) return;
   _fadeMs = DISPLAY_FADE_MS;
-  _target = level;
+  _target = level_now();
+  if (_fadeTask) xTaskNotifyGive(_fadeTask);
+}
+
+void display_light_for(uint32_t ms) {
+  _litUntil = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+  _lit = 1;
+  _fadeMs = DISPLAY_BLANK_FADE_MS;
+  _target = level_now();
   if (_fadeTask) xTaskNotifyGive(_fadeTask);
 }
 
@@ -114,7 +139,7 @@ void display_set_blank(int blank) {
   ESP_LOGI(TAG, "panel %s", blank ? "off" : "on");
   _blank = blank;
   _fadeMs = DISPLAY_BLANK_FADE_MS;
-  _target = blank ? 0 : _wanted;
+  _target = level_now();
   if (_fadeTask) xTaskNotifyGive(_fadeTask);
 }
 
