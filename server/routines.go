@@ -204,6 +204,8 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	st := s.settings
 	s.mu.Unlock()
+	// Decoding fills a slice in place, and this one is shared with s.settings.
+	st.QuietHours.Days = slices.Clone(st.QuietHours.Days)
 	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := json.NewDecoder(r.Body).Decode(&st); err != nil {
 		http.Error(w, "Invalid JSON body.", http.StatusBadRequest)

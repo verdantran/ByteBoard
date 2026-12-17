@@ -233,3 +233,101 @@ func executeRec(h http.Handler) *httptest.ResponseRecorder {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/api/apps/execute", nil))
 	return rec
 }
+
+func TestQuietHoursPerDay(t *testing.T) {
+	// Sunday first. Weeknights 22:00-07:00, Friday and Saturday 23:30-09:00,
+	// and nothing starting on Sunday.
+	days := make([]QuietDay, 7)
+	for d := range days {
+		days[d] = QuietDay{Enabled: true, Start: "22:00", End: "07:00"}
+	}
+	days[0] = QuietDay{Start: "22:00", End: "07:00"}
+	days[5] = QuietDay{Enabled: true, Start: "23:30", End: "09:00"}
+	days[6] = days[5]
+	st := Settings{Brightness: 60, QuietHours: QuietHours{Enabled: true, Start: "01:00", End: "02:00", Brightness: 5, PerDay: true, Days: days}}
+	cases := []struct {
+		now   time.Time
+		quiet bool
+	}{
+		{at(1, "21:59"), false},
+		{at(1, "22:00"), true},
+		{at(2, "06:59"), true}, // Monday's window runs into Tuesday
+		{at(2, "07:00"), false},
+		{at(1, "01:30"), false}, // the every-day times aren't used
+		{at(5, "22:30"), false}, // Friday starts later
+		{at(5, "23:30"), true},
+		{at(6, "08:59"), true}, // and ends later, on Saturday morning
+		{at(6, "09:00"), false},
+		{at(7, "08:00"), true},  // Saturday's window, on Sunday morning
+		{at(7, "23:00"), false}, // Sunday has none of its own
+		{at(8, "03:00"), false}, // so Monday morning is not quiet
+	}
+	for _, c := range cases {
+		p := planAt(c.now, nil, st)
+		want := 60
+		if c.quiet {
+			want = 5
+		}
+		if p.Quiet != c.quiet || p.Brightness != want {
+			t.Errorf("%s %s: quiet %v at %d%%, want %v at %d%%", c.now.Weekday(), c.now.Format("15:04"), p.Quiet, p.Brightness, c.quiet, want)
+		}
+	}
+
+	st.QuietHours.Enabled = false
+	if p := planAt(at(1, "23:00"), nil, st); p.Quiet {
+		t.Error("quiet hours switched off still applied")
+	}
+}
+
+func TestQuietHoursPerDaySettings(t *testing.T) {
+	now := at(1, "12:00")
+	s, h := routineServer(t, &now)
+	day := `{"enabled":true,"start":"22:00","end":"07:00"}`
+	seven := "[" + strings.Repeat(day+",", 6) + `{"enabled":false,"start":"23:00","end":"08:00"}]`
+
+	for name, quiet := range map[string]string{
+		"per day without days": `{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"perDay":true}`,
+		"six days":             `{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"perDay":true,"days":[` + strings.Repeat(day+",", 5) + day + `]}`,
+		"one day, not in use":  `{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"days":[` + day + `]}`,
+		"bad time":             `{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"perDay":true,"days":` + strings.Replace(seven, "08:00", "8am", 1) + `}`,
+	} {
+		if rec := do(h, "PUT", "/api/settings", `{"quietHours":`+quiet+`}`, bearer); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+	}
+	if got := decode[Settings](t, do(h, "GET", "/api/settings", "", nil)); got.QuietHours.PerDay || got.QuietHours.Days != nil {
+		t.Fatalf("a refused change was kept: %+v", got.QuietHours)
+	}
+
+	body := `{"quietHours":{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"perDay":true,"days":` + seven + `}}`
+	rec := do(h, "PUT", "/api/settings", body, bearer)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save: %d %s", rec.Code, rec.Body)
+	}
+	if got := decode[Settings](t, rec).QuietHours; !got.PerDay || len(got.Days) != 7 || got.Days[6].Enabled || got.Days[6].End != "08:00" {
+		t.Fatalf("saved %+v", got)
+	}
+	brightness := func() string { return executeRec(h).Header().Get(brightnessHeader) }
+	now = at(1, "22:30")
+	if got := brightness(); got != "5" {
+		t.Errorf("Monday 22:30: brightness %s, want quiet hours' 5", got)
+	}
+	now = at(6, "23:30") // Saturday has no quiet hours of its own
+	if got := brightness(); got != "30" {
+		t.Errorf("Saturday 23:30: brightness %s, want the normal 30", got)
+	}
+
+	// A client that knows nothing of days keeps them, and can switch back.
+	if rec := do(h, "PUT", "/api/settings", `{"quietHours":{"enabled":true,"start":"23:00","end":"07:00","brightness":5,"perDay":false}}`, bearer); rec.Code != http.StatusOK {
+		t.Fatalf("every day: %d %s", rec.Code, rec.Body)
+	}
+	if got := brightness(); got != "5" {
+		t.Errorf("Saturday 23:30 with the every-day times: brightness %s, want 5", got)
+	}
+	s.mu.Lock()
+	kept := len(s.settings.QuietHours.Days)
+	s.mu.Unlock()
+	if kept != 7 {
+		t.Errorf("days kept while per day is off: %d", kept)
+	}
+}
