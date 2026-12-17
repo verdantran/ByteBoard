@@ -49,6 +49,35 @@ type QuietHours struct {
 	Start      string `json:"start"`
 	End        string `json:"end"`
 	Brightness int    `json:"brightness"` // 0 turns the matrix off
+	// PerDay uses Days in place of Start and End, so each day of the week
+	// can have its own times or none.
+	PerDay bool `json:"perDay"`
+	// Days is empty or has seven entries, indexed by time.Weekday (0 is
+	// Sunday). It is kept while PerDay is off, so switching back finds it.
+	Days []QuietDay `json:"days,omitempty"`
+}
+
+// QuietDay is the quiet hours that start on one day of the week. Like a
+// routine's, a window that ends before it starts runs into the next day.
+type QuietDay struct {
+	Enabled bool   `json:"enabled"`
+	Start   string `json:"start"`
+	End     string `json:"end"`
+}
+
+func (q QuietHours) activeAt(now time.Time) bool {
+	if !q.Enabled {
+		return false
+	}
+	if !q.PerDay {
+		return inWindow(now, q.Start, q.End, nil)
+	}
+	for d, day := range q.Days {
+		if day.Enabled && inWindow(now, day.Start, day.End, []int{d}) {
+			return true
+		}
+	}
+	return false
 }
 
 type Settings struct {
@@ -205,6 +234,18 @@ func (st *Settings) validate() error {
 	if _, err := minutes(st.QuietHours.End); err != nil {
 		return fmt.Errorf("Quiet hours end: %w", err)
 	}
+	days := st.QuietHours.Days
+	if len(days) != 0 && len(days) != 7 || st.QuietHours.PerDay && len(days) != 7 {
+		return errors.New("Quiet hours per day need all seven days, Sunday first.")
+	}
+	for d, day := range days {
+		if _, err := minutes(day.Start); err != nil {
+			return fmt.Errorf("Quiet hours start on %s: %w", time.Weekday(d), err)
+		}
+		if _, err := minutes(day.End); err != nil {
+			return fmt.Errorf("Quiet hours end on %s: %w", time.Weekday(d), err)
+		}
+	}
 	return st.Display.validate()
 }
 
@@ -234,7 +275,7 @@ func planAt(now time.Time, routines []Routine, st Settings) Plan {
 			p.Active = append(p.Active, r)
 		}
 	}
-	if st.QuietHours.Enabled && inWindow(now, st.QuietHours.Start, st.QuietHours.End, nil) {
+	if st.QuietHours.activeAt(now) {
 		p.Quiet = true
 		p.Brightness, p.Source = st.QuietHours.Brightness, "quiet"
 	}

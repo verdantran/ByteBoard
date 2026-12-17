@@ -3,7 +3,7 @@
   import { onMount } from 'svelte';
   import { api, fmtAgo } from '../lib/api.js';
   import { scenes } from '../lib/led.js';
-  import { dimFactor, glowOpacity } from '../lib/schedule.js';
+  import { DAYS, dimFactor, glowOpacity } from '../lib/schedule.js';
   import { guard, navigate } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -209,6 +209,16 @@
     }
   }
 
+  // Quiet hours with their own times for each day. The seven days are made
+  // from the every-day times the first time this is switched on.
+  function setPerDay(on) {
+    const q = v.quietHours;
+    if (on && q.days?.length !== 7) {
+      q.days = Array.from({ length: 7 }, () => ({ enabled: true, start: q.start, end: q.end }));
+    }
+    q.perDay = on;
+  }
+
   function discard() {
     previewing = null;
     v = $state.snapshot(saved);
@@ -310,14 +320,32 @@
 
     <div class="card">
       <label class="check" style="min-height: 0">
-        <span class="stack" style="gap: .25rem"><h2>Quiet hours</h2><span class="hint" style="font-weight: 400">Automatically dim or turn off the display on a daily schedule.</span></span>
+        <span class="stack" style="gap: .25rem"><h2>Quiet hours</h2><span class="hint" style="font-weight: 400">Automatically dim or turn off the display at set times, the same every day or different for each day.</span></span>
         <input type="checkbox" bind:checked={v.quietHours.enabled}>
       </label>
       <div class="stack dims" inert={!v.quietHours.enabled}>
-        <div class="row">
-          <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-start">From</label><input class="input" id="quiet-start" type="time" required bind:value={v.quietHours.start}></div>
-          <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-end">Until</label><input class="input" id="quiet-end" type="time" required bind:value={v.quietHours.end}></div>
+        <div class="seg" role="group" aria-label="Quiet hours times">
+          <button type="button" aria-pressed={!v.quietHours.perDay} onclick={() => setPerDay(false)}>Same every day</button>
+          <button type="button" aria-pressed={!!v.quietHours.perDay} onclick={() => setPerDay(true)}>Different each day</button>
         </div>
+        {#if v.quietHours.perDay}
+          <div class="stack" style="gap: .5rem">
+            {#each DAYS as [d, n] (d)}
+              {@const day = v.quietHours.days[d]}
+              <div class="quiet-day">
+                <button type="button" aria-pressed={day.enabled} aria-label="Quiet hours starting on {n}" onclick={() => { day.enabled = !day.enabled; }}>{n}</button>
+                <input class="input" type="time" required aria-label="{n} from" disabled={!day.enabled} bind:value={day.start}>
+                <input class="input" type="time" required aria-label="{n} until" disabled={!day.enabled} bind:value={day.end}>
+              </div>
+            {/each}
+            <span class="hint">Each row is the quiet hours that start on that day. If they end earlier than they start, they run into the next morning. Tap a day to switch it off.</span>
+          </div>
+        {:else}
+          <div class="row">
+            <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-start">From</label><input class="input" id="quiet-start" type="time" required bind:value={v.quietHours.start}></div>
+            <div class="field grow" style="flex-basis: 7.5rem"><label for="quiet-end">Until</label><input class="input" id="quiet-end" type="time" required bind:value={v.quietHours.end}></div>
+          </div>
+        {/if}
         <div class="field">
           <label for="quiet-brightness">Quiet hours brightness <span class="mono">{label(v.quietHours.brightness)}</span></label>
           <input type="range" class="slider" id="quiet-brightness" min="0" max="100" step="1" bind:value={v.quietHours.brightness}

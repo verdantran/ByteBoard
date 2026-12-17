@@ -28,7 +28,7 @@ You can also run a playlist on a **schedule** (for example, tube status and trai
 
 To rest an app without losing it, open it and choose **Take out of rotation**. It stays installed with its settings, and you can still show it on request, but it no longer comes up by itself, in any playlist or schedule, until you put it back.
 
-**Settings** let you configure normal brightness and **quiet hours** (a daily time window with its own brightness, where 0% turns the display off). A schedule's custom brightness overrides quiet hours while it runs. Brightness is a percentage of the panel's safe maximum.
+**Settings** let you configure normal brightness and **quiet hours** (a time window with its own brightness, where 0% turns the display off). The window can be the same every day, or each day of the week can have its own times or none; a day's window belongs to the day it starts on, so Friday 23:30–09:00 ends on Saturday morning. A schedule's custom brightness overrides quiet hours while it runs. Brightness is a percentage of the panel's safe maximum.
 
 The matrix reads its brightness from the `X-Brightness` header on every image response, and the ByteBoard hdk firmware smoothly fades to it over two seconds. Set `TZ` so schedules and quiet hours match your local time.
 
@@ -127,7 +127,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | PUT | `/api/playlists/all` | ✓ | `{"shuffle": true or false}` sets shuffle for "all apps" |
 | PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` selects the active playlist (`""` plays all apps). Active schedules still take priority; the matrix advances right away. |
 | GET | `/api/settings` | | Returns brightness, quiet hours, and playback settings |
-| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random", "idleWhenDark": true or false}}`. Omitted sections keep their saved values. With `idleWhenDark`, a matrix whose panel is off or at 0% stops fetching apps and the server stops running them. |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness", "perDay", "days"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random", "idleWhenDark": true or false}}`. Omitted sections keep their saved values. With `perDay`, quiet hours follow `days` in place of `start` and `end`: seven `{"enabled", "start", "end"}` entries, Sunday first, each the window that starts on that day. With `idleWhenDark`, a matrix whose panel is off or at 0% stops fetching apps and the server stops running them. |
 | GET | `/api/devices` | ✓ | Lists paired devices with online status, last seen time, IP address, firmware, MAC, and sync status |
 | POST | `/api/devices` | ✓ | `{"name"}` → pairs a device and returns its token once |
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |
