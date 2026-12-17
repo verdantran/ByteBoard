@@ -7,6 +7,7 @@
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 // Modified by ByteBoard contributors, 2026: both images keep playing during a transition
+// Modified by ByteBoard contributors, 2026: the splash and overlays show dimly on a panel set to 0%
 // Modified by ByteBoard contributors, 2026: images are held in external memory, leaving internal memory for TLS
 // Modified by ByteBoard contributors, 2026: no frame is held longer than GFX_FRAME_MAX_MS, whatever the image says
 // Modified by ByteBoard contributors, 2026: a prompt in the corner when a firmware update is waiting
@@ -104,6 +105,9 @@ static volatile bool s_overlay_fx = false;  // it arrives through the transition
 static volatile bool s_flip_pending = false;
 static volatile bool s_flip_target = false;
 #define GFX_FLIP_MS 700
+// The splash and overlays (cards and the like) are things the user asked to
+// see, so each frame of them keeps a panel set to 0% dimly lit this long.
+#define GFX_SEEN_MS 400
 static int s_play_counter = 0;
 static int s_play_loops = 0;
 static TickType_t s_play_started = 0;
@@ -230,6 +234,7 @@ static void play_demo_pairing(void) {
   for (;;) {
     uint32_t ms = (xTaskGetTickCount() - start) * portTICK_PERIOD_MS;
     if (ms >= total || s_demo_pending) break;
+    display_show_for(GFX_SEEN_MS);
     effects_pairing(s_frame, s_demo_fp, ms,
                     ms >= before ? (int32_t)(ms - before) : -1);
     show(s_frame);
@@ -254,6 +259,7 @@ static void play_demo(void) {
   for (;;) {
     uint32_t ms = (xTaskGetTickCount() - start) * portTICK_PERIOD_MS;
     if (ms >= total || s_demo_pending) break;
+    display_show_for(GFX_SEEN_MS);
     effects_splash((enum effects_splash)s_splash, s_frame, ms + 800);  // no fade-in
     if (ms >= before) {
       effects_lock(s_frame, (enum effects_lock)state, ms - before);
@@ -330,6 +336,7 @@ static void play_overlay(void) {
   if (intro != NULL && s_overlay_fx) {
     memset(s_frame, 0, EFFECTS_FRAME_BYTES);
     intro(s_frame, 0);
+    display_show_for(s_transition_ms + GFX_SEEN_MS);
     transition_to(s_frame, NULL);
     portENTER_CRITICAL(&s_play_lock);
     if (s_overlay == intro) s_overlay_start = xTaskGetTickCount();
@@ -348,6 +355,7 @@ static void play_overlay(void) {
       s_overlay = draw = NULL;  // it has had its time
     }
     portEXIT_CRITICAL(&s_play_lock);
+    if (draw != NULL) display_show_for(GFX_SEEN_MS);
     if (draw == NULL) return;
     memset(s_frame, 0, EFFECTS_FRAME_BYTES);
     draw(s_frame, ms);
@@ -823,6 +831,7 @@ static void gfx_loop(void *arg) {
     if (webp == NULL) {
       TickType_t now = xTaskGetTickCount();
       uint32_t ms = (now - splashStart) * portTICK_PERIOD_MS;
+      display_show_for(GFX_SEEN_MS);
       if (s_pairing) {
         // The digits settle once the server has accepted the device.
         int32_t paired_ms =
