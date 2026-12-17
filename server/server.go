@@ -90,13 +90,13 @@ type Server struct {
 	lastServed    map[string]*Frame // device ID -> the rotation's frame it last fetched
 
 	// Firmware updates (firmware.go).
-	firmware      *Firmware            // the stored image's details, or nil
-	firmwareImage []byte               // the image itself
-	snoozed       map[string]time.Time // device ID -> when its update prompt comes back
-	install       map[string]int64     // device ID -> times an install was asked for
-	releases      releaseState         // the checks for releases on GitHub (releases.go)
-	releaseMu     sync.Mutex           // one check at a time
-	firmwareRepo  string               // owner/repo whose releases are fetched
+	firmware      *Firmware             // the stored image's details, or nil
+	firmwareImage []byte                // the image itself
+	snoozed       map[string]time.Time  // device ID -> when its update prompt comes back
+	install       map[string]installAsk // device ID -> the install asked for, if any
+	releases      releaseState          // the checks for releases on GitHub (releases.go)
+	releaseMu     sync.Mutex            // one check at a time
+	firmwareRepo  string                // owner/repo whose releases are fetched
 
 	// Shuffle (nextShuffledLocked).
 	upNext []string        // the apps drawn to play next, in order
@@ -154,7 +154,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		reacting:      map[string]*activeReaction{},
 		deviceAdvance: map[string]int64{},
 		snoozed:       map[string]time.Time{},
-		install:       map[string]int64{},
+		install:       map[string]installAsk{},
 		firmwareRepo:  defaultFirmwareRepo,
 		pick:          rand.IntN,
 		lastServed:    map[string]*Frame{},

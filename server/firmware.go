@@ -232,14 +232,28 @@ func (s *Server) eventUpdateLocked(id string) *eventUpdate {
 	if fw == nil || have == "" || have == fw.Version {
 		return nil
 	}
+	// An install is asked for one version, once. The number left over from
+	// an earlier one must not reach the device: fresh from that update it
+	// counts from 0, and would take any number as "install this now".
+	var install int64
+	if ask := s.install[id]; ask.Version == fw.Version {
+		install = ask.At
+	}
 	return &eventUpdate{
 		Version: fw.Version,
 		Size:    fw.Size,
 		SHA256:  fw.SHA256,
 		Sig:     fw.Signature,
 		Prompt:  versionNewer(fw.Version, have) && !s.now().Before(s.snoozed[id]),
-		Install: s.install[id],
+		Install: install,
 	}
+}
+
+// installAsk is one press of Install: when (a number that only rises, even
+// across restarts), and for which firmware version.
+type installAsk struct {
+	At      int64
+	Version string
 }
 
 // deviceUpdateLocked is the same for the dashboard. Caller holds s.mu.
@@ -394,7 +408,7 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// The time, so the number still rises after the server restarts.
-		s.install[id] = max(s.install[id]+1, s.now().UnixMilli())
+		s.install[id] = installAsk{At: max(s.install[id].At+1, s.now().UnixMilli()), Version: s.firmware.Version}
 		slog.Info("firmware install requested", "device", id, "version", s.firmware.Version)
 	case "snooze", "remind":
 		if s.store == nil {
