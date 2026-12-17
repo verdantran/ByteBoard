@@ -2,7 +2,7 @@
 // Modified by ByteBoard contributors, 2026: fade brightness changes; lock the panel between drawing and brightness; use panel size constants; 1% maps to the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blank the panel from a button, keeping the brightness asked for
 // Modified by ByteBoard contributors, 2026: draw the picture upside down on request
-// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for
+// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for; display_show_for
 
 #include "display.h"
 
@@ -42,14 +42,16 @@ static int _level = DISPLAY_DEFAULT_BRIGHTNESS;
 static volatile int _wanted = DISPLAY_DEFAULT_BRIGHTNESS;
 static volatile int _blank = 0;
 static volatile int _fadeMs = DISPLAY_FADE_MS;
-// display_light_for: the panel is kept lit until this tick.
+// The panel is kept lit until this tick: _lit is 2 for display_light_for
+// and 1 for display_show_for.
 static volatile int _lit = 0;
 static volatile TickType_t _litUntil = 0;
 
 // The level the panel should be at, from all of the above.
 static int level_now(void) {
   int level = _blank ? 0 : _wanted;
-  if (_lit && level < DISPLAY_DEFAULT_BRIGHTNESS) level = DISPLAY_DEFAULT_BRIGHTNESS;
+  if (_lit == 2 && level < DISPLAY_DEFAULT_BRIGHTNESS) level = DISPLAY_DEFAULT_BRIGHTNESS;
+  if (_lit == 1 && !_blank && level < DISPLAY_MIN_BRIGHTNESS) level = DISPLAY_MIN_BRIGHTNESS;
   return level;
 }
 
@@ -73,8 +75,8 @@ static void fade_loop(void *arg) {
     // now and then to see whether that has ended.
     ulTaskNotifyTake(pdTRUE, _lit ? pdMS_TO_TICKS(200) : portMAX_DELAY);
     if (_lit && (int32_t)(xTaskGetTickCount() - _litUntil) >= 0) {
+      _fadeMs = _lit == 2 ? DISPLAY_FADE_MS : DISPLAY_BLANK_FADE_MS;
       _lit = 0;
-      _fadeMs = DISPLAY_FADE_MS;
       _target = level_now();
     }
     int to = _target;
@@ -125,9 +127,23 @@ void display_set_brightness(int pct) {
 
 void display_light_for(uint32_t ms) {
   _litUntil = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
-  _lit = 1;
+  _lit = 2;
   _fadeMs = DISPLAY_BLANK_FADE_MS;
   _target = level_now();
+  if (_fadeTask) xTaskNotifyGive(_fadeTask);
+}
+
+void display_show_for(uint32_t ms) {
+  if (_lit == 2) return;  // already lit, and brighter
+  _litUntil = xTaskGetTickCount() + pdMS_TO_TICKS(ms);
+  if (_lit == 1) return;  // only kept going
+  _lit = 1;
+  int level = level_now();
+  if (level != _target) {
+    _fadeMs = DISPLAY_BLANK_FADE_MS;
+    _target = level;
+  }
+  // Woken either way: the fade task is what ends this again.
   if (_fadeTask) xTaskNotifyGive(_fadeTask);
 }
 

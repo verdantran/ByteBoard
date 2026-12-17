@@ -1,7 +1,7 @@
 // Modified by ByteBoard contributors, 2026: brightness fading; panel size constants; 1% is the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blanking the panel from a button
 // Modified by ByteBoard contributors, 2026: draw the picture upside down on request
-// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for
+// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for; display_show_for
 
 #pragma once
 
@@ -59,6 +59,13 @@ bool display_is_dark(void);
 // be seen, like a firmware update. Afterwards the panel goes back to what
 // was asked for. Safe to call from any task.
 void display_light_for(uint32_t ms);
+
+// The gentler kind, for what the user asked to see (the card after a button
+// press, the start-up animation): for the next ms milliseconds a panel set
+// to 0% shows at the dimmest level that lights it. A panel turned off from
+// its button stays off. Meant to be called again with every frame drawn.
+// Safe to call from any task.
+void display_show_for(uint32_t ms);
 
 // Draws every following frame turned half way round (upside down), or the
 // usual way up again. Safe to call from any task.
