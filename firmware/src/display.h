@@ -1,7 +1,7 @@
 // Modified by ByteBoard contributors, 2026: brightness fading; panel size constants; 1% is the dimmest visible level
 // Modified by ByteBoard contributors, 2026: blanking the panel from a button
 // Modified by ByteBoard contributors, 2026: draw the picture upside down on request
-// Modified by ByteBoard contributors, 2026: display_is_dark
+// Modified by ByteBoard contributors, 2026: display_is_dark; display_light_for
 
 #pragma once
 
@@ -53,6 +53,12 @@ void display_set_blank(int blank);
 // Whether nothing can be seen on the panel: it is turned off from a button,
 // or its brightness is 0. Safe to call from any task.
 bool display_is_dark(void);
+
+// Lights the panel for the next ms milliseconds whatever it is set to: on
+// if it was turned off, and at least the default brightness. For what must
+// be seen, like a firmware update. Afterwards the panel goes back to what
+// was asked for. Safe to call from any task.
+void display_light_for(uint32_t ms);
 
 // Draws every following frame turned half way round (upside down), or the
 // usual way up again. Safe to call from any task.

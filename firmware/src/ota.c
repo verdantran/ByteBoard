@@ -16,6 +16,7 @@
 #include <strings.h>
 
 #include "card.h"
+#include "display.h"
 #include "gfx.h"
 #include "version.h"
 
@@ -88,6 +89,7 @@ void ota_confirm(void) {
     return;
   }
   ESP_LOGI(TAG, "The server answered: firmware %s is kept", BYTEBOARD_VERSION);
+  display_light_for(RESULT_MS);  // seen even on a panel that is off or at 0%
   gfx_overlay_show_fx(draw_updated, RESULT_MS);
 }
 
@@ -118,6 +120,7 @@ static void fail(const char *why) {
   ESP_LOGE(TAG, "Update failed: %s", why);
   snprintf(s_why, sizeof(s_why), "%s", why);
   s_stage = FAILED;
+  display_light_for(RESULT_MS);  // and then back to what the panel was set to
   gfx_overlay_show(draw, RESULT_MS);
 }
 
@@ -238,6 +241,9 @@ static const char *download(const esp_partition_t *part) {
 static void ota_task(void *arg) {
   ESP_LOGI(TAG, "Installing firmware %s (%d bytes)", s_version, s_job.size);
   gfx_set_badge(false);
+  // An update is shown whatever the brightness is set to, and even if the
+  // panel was turned off: nobody should unplug a dark board mid-install.
+  display_light_for(SCREEN_MS);
   gfx_overlay_show_fx(draw, SCREEN_MS);
 
   const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
