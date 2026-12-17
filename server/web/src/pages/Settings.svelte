@@ -370,6 +370,10 @@
         </select>
         <span class="hint">Plays when the matrix powers on, ending with a green padlock if secure or red if not. Saving a new style plays a quick preview on paired matrices.</span>
       </div>
+      <label class="check">
+        <span class="stack" style="gap: 2px">Rest while the display is dark<span class="hint" style="font-weight: 400">At 0% brightness, or with the panel turned off from its button, the matrix stops fetching apps and the server stops running them. It picks up again the moment the display is lit.</span></span>
+        <input type="checkbox" bind:checked={v.display.idleWhenDark}>
+      </label>
     </div>
   </div>
 

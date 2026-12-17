@@ -127,7 +127,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | PUT | `/api/playlists/all` | ✓ | `{"shuffle": true or false}` sets shuffle for "all apps" |
 | PUT | `/api/playlists/active` | ✓ | `{"id": id or ""}` selects the active playlist (`""` plays all apps). Active schedules still take priority; the matrix advances right away. |
 | GET | `/api/settings` | | Returns brightness, quiet hours, and playback settings |
-| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random"}}`. Omitted sections keep their saved values. |
+| PUT | `/api/settings` | ✓ | `{"brightness": 0-100, "quietHours": {"enabled", "start", "end", "brightness"}, "display": {"dwellSeconds": 3-600, "maxHoldSeconds": 10-900, "transition": "random"\|"crossfade"\|"push"\|"slide"\|"dissolve"\|"none", "transitionMs": 0-3000, "splash": "plasma"\|"greyscale"\|"ripples"\|"starfield"\|"fire"\|"random", "idleWhenDark": true or false}}`. Omitted sections keep their saved values. With `idleWhenDark`, a matrix whose panel is off or at 0% stops fetching apps and the server stops running them. |
 | GET | `/api/devices` | ✓ | Lists paired devices with online status, last seen time, IP address, firmware, MAC, and sync status |
 | POST | `/api/devices` | ✓ | `{"name"}` → pairs a device and returns its token once |
 | DELETE | `/api/devices/{id}` | ✓ | Removes a device and revokes its token |

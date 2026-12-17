@@ -74,6 +74,10 @@ type Display struct {
 	// splashStyles or "random". The matrix keeps it, so it applies from the
 	// next boot, and plays a preview when it changes.
 	Splash string `json:"splash"`
+	// IdleWhenDark stops the matrix asking for images, and the server
+	// rendering them, while its panel shows nothing: brightness 0 or turned
+	// off from a button.
+	IdleWhenDark bool `json:"idleWhenDark"`
 }
 
 var (
