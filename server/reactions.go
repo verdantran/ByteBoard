@@ -247,16 +247,26 @@ func (s *Server) handleTriggerReaction(w http.ResponseWriter, r *http.Request) {
 	}
 	tile := tiles[i]
 
+	// One board, or every board that is connected ("" or "all").
 	s.mu.Lock()
-	known := slices.ContainsFunc(s.devices, func(d Device) bool { return d.ID == body.Device })
-	connected := s.deviceStatus[body.Device].Waiting > 0
+	device, err := s.boardLocked(body.Device)
+	var to []string
+	for _, d := range s.devices {
+		if (device == "" || d.ID == device) && s.deviceStatus[d.ID].Waiting > 0 {
+			to = append(to, d.ID)
+		}
+	}
+	paired := len(s.devices)
 	s.mu.Unlock()
 	switch {
-	case !known:
+	case err != nil || paired == 0:
 		http.Error(w, "Choose a matrix to send reactions to.", http.StatusNotFound)
 		return
-	case !connected:
+	case len(to) == 0 && device != "":
 		http.Error(w, "That matrix isn't connected right now.", http.StatusConflict)
+		return
+	case len(to) == 0:
+		http.Error(w, "No matrix is connected right now.", http.StatusConflict)
 		return
 	}
 
@@ -268,7 +278,9 @@ func (s *Server) handleTriggerReaction(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.showReaction(body.Device, frame, time.Duration(tile.Seconds)*time.Second)
+	for _, id := range to {
+		s.showReaction(id, frame, time.Duration(tile.Seconds)*time.Second)
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

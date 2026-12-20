@@ -8,6 +8,7 @@
   import { navigate } from '../lib/router.svelte.js';
   import { setNav, loginURL, onSignOut } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { boards, loadBoards, chosenBoard, severalBoards, boardQuery } from '../lib/boards.svelte.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
   import Mark from '../components/Mark.svelte';
@@ -21,6 +22,11 @@
   const PLAY = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
   const SHUFFLE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></svg>';
   const ALL_SHOWN = 10; // apps previewed in the "All apps" row
+
+  // With several boards paired, the one chosen in the header (null: all).
+  const board = $derived(chosenBoard());
+  let messageTo = $state(boards.chosen); // a board's id, or '' for all
+  $effect(() => { messageTo = boards.chosen; });
 
   let status = $state(null);
   let apps = $state([]);
@@ -43,6 +49,9 @@
   const auth = $derived(status?.auth);
   const admin = $derived(!!auth?.authenticated);
   const cur = $derived(status?.current ?? null);
+  // What the chosen board has on it, where the server knows; else what the rotation last showed.
+  const shown = $derived(board?.showing ? { name: board.showing.name, builtin: board.showing.id.startsWith('builtin/') }
+    : cur ? { name: cur.name, builtin: cur.source === 'builtin' } : null);
   const running = $derived(status?.schedule.active ?? []);
   const activePlaylist = $derived(playlists.playlists.find((p) => p.id === playlists.active) || null);
   const names = $derived(new Map(apps.map((a) => [a.id, a.name])));
@@ -55,12 +64,13 @@
     if (!cur) return 'Idle';
     if (status?.paused) return 'Paused';
     const on = running.map((x) => x.name).join(' + ');
-    return on ? `Now showing · ${on}` : activePlaylist ? `Now showing · ${activePlaylist.name}` : 'Now showing';
+    const what = on ? `Now showing · ${on}` : activePlaylist ? `Now showing · ${activePlaylist.name}` : 'Now showing';
+    return board ? `${what} · on ${board.name}` : what;
   });
-  const nowName = $derived(!online ? 'Offline' : !status ? '…' : cur ? cur.name : status.inRotation ? 'Waiting' : 'No apps yet');
+  const nowName = $derived(!online ? 'Offline' : !status ? '…' : cur ? shown.name : status.inRotation ? 'Waiting' : 'No apps yet');
   // A line under the name only when there's something to explain; an app playing normally needs none.
   const nowNote = $derived(!online ? 'Can’t reach the server. This page will reconnect automatically.' : !status ? '' : cur
-    ? (cur.source === 'builtin' ? 'Message from dashboard · normal rotation resumes next' : '')
+    ? (shown.builtin ? 'Sent from the dashboard · normal rotation resumes next' : board && !board.online ? `${board.name} is offline. This is the last thing it fetched.` : '')
     : status.inRotation ? 'Waiting for the matrix to fetch its first app.' : 'Use Add apps, or place .star files in star_modules.');
 
   const brightText = $derived.by(() => {
@@ -111,6 +121,7 @@
       playlists = pl;
       online = true;
       setNav(st.auth, st.canInstall);
+      if (st.auth?.authenticated && severalBoards()) await loadBoards();
       await drawHero(st);
     } catch {
       online = false;
@@ -132,11 +143,14 @@
       }
       return;
     }
-    if (shownAt === st.renderedAt) return;
+    // The chosen board's own picture, when it has fetched one.
+    const mine = chosenBoard()?.showing;
+    const at = mine ? mine.at : st.renderedAt;
+    if (shownAt === at) return;
     const first = shownAt === null;
-    shownAt = st.renderedAt;
+    shownAt = at;
     try {
-      const blob = await api('/api/apps/current');
+      const blob = await api('/api/apps/current' + (mine ? boardQuery() : ''));
       if (!blob || !hero) return;
       const d = st.schedule.display;
       if (first || !d) await hero.setImage(blob);
@@ -175,7 +189,7 @@
   const skip = () => adminOrLogin(async () => {
     skipping = true;
     try {
-      await api('/api/apps/skip', { method: 'POST' });
+      await api('/api/apps/skip' + boardQuery(), { method: 'POST' });
       await refresh();
     } catch (e) {
       toast(e.message, { bad: true });
@@ -230,9 +244,10 @@
     if (!text) { replay(messageForm, 'shake'); messageInput.focus(); return; }
     sending = true;
     try {
-      await api('/api/message', { method: 'POST', json: { text, color: messageColour } });
+      const to = severalBoards() ? boards.list.find((d) => d.id === messageTo) : null;
+      await api('/api/message', { method: 'POST', json: { text, color: messageColour, device: to?.id ?? '' } });
       messageText = '';
-      toast('Message sent to the matrix');
+      toast(to ? `Message sent to ${to.name}` : severalBoards() ? 'Message sent to all boards' : 'Message sent to the matrix');
       refresh();
     } catch (err) {
       toast(err.message, { bad: true });
@@ -267,7 +282,7 @@
           <button class="btn" class:busy={pausing} type="button" disabled={pausing || !cur} aria-pressed={!!status.paused}
             title={status.paused ? 'Let the matrix move on to the next app' : 'Stay on this app. It keeps updating, so a clock still tells the time'}
             onclick={togglePause}>{@html status.paused ? PLAY : PAUSE}<span class="label">{status.paused ? 'Play' : 'Pause'}</span></button>
-          <button class="btn primary" class:busy={skipping} type="button" disabled={skipping} title="Move the matrix to the next app right now" onclick={skip}>{@html icons.skip}<span class="label">Skip to next</span></button>
+          <button class="btn primary" class:busy={skipping} type="button" disabled={skipping} title={board ? `Move ${board.name} to the next app right now` : 'Move the matrix to the next app right now'} onclick={skip}>{@html icons.skip}<span class="label">Skip to next</span></button>
         </div>
       {/if}
     </div>
@@ -280,6 +295,15 @@
               bind:value={messageText} bind:this={messageInput} style:color={messageColour}>
             <button class="btn primary" class:busy={sending} type="submit" disabled={sending}><span class="label">{sending ? 'Sending…' : 'Send'}</span></button>
           </div>
+          {#if severalBoards()}
+            <div class="row" style="align-items: center; gap: .6rem; flex-wrap: nowrap">
+              <label for="message-to" class="muted" style="font-size: .8125rem; white-space: nowrap">Send to</label>
+              <select class="input" id="message-to" style="height: 2.5rem" bind:value={messageTo}>
+                <option value="">All boards</option>
+                {#each boards.list as d (d.id)}<option value={d.id}>{d.name}{d.online ? '' : ' (offline)'}</option>{/each}
+              </select>
+            </div>
+          {/if}
           <div class="swatches" role="radiogroup" aria-label="Message colour">
             {#each COLOURS as [c, name] (c)}
               <button class="swatch" type="button" role="radio" aria-label={name} title={name} aria-checked={messageColour === c}

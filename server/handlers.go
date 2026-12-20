@@ -92,6 +92,10 @@ func (s *Server) handleCurrent(w http.ResponseWriter, r *http.Request) {
 	s.setBrightnessHeader(w)
 	s.mu.Lock()
 	cur := s.current
+	// ?device=<id>: what that board has on it, where the server knows.
+	if f := s.showingLocked(r.URL.Query().Get("device")); f != nil {
+		cur = f
+	}
 	s.mu.Unlock()
 	if cur == nil {
 		w.WriteHeader(http.StatusNoContent)
@@ -362,13 +366,17 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
+	device, ok := s.board(w, r.URL.Query().Get("device"))
+	if !ok {
+		return
+	}
 	m, _, err := s.renderNextNow(r.Context())
 	if err == nil {
-		// Paired devices fetch this frame straight away.
+		// The board, or every board, fetches this frame straight away.
 		s.mu.Lock()
-		s.queued = s.current
+		s.queueLocked(s.current, device)
 		s.mu.Unlock()
-		s.requestAdvance()
+		s.fetchNow(device)
 	}
 	switch {
 	case errors.Is(err, errNoModules):
@@ -390,14 +398,18 @@ func (s *Server) handleShow(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "This app is currently failing. Rescan to try it again.", http.StatusConflict)
 		return
 	}
-	m, err := s.Show(r.Context(), id)
+	device, ok := s.board(w, r.URL.Query().Get("device"))
+	if !ok {
+		return
+	}
+	m, err := s.Show(r.Context(), id, device)
 	if err != nil {
 		if r.Context().Err() == nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		}
 		return
 	}
-	s.requestAdvance() // paired devices fetch it straight away
+	s.fetchNow(device) // paired devices fetch it straight away
 	writeJSON(w, view(m, true))
 }
 

@@ -42,6 +42,12 @@ A paired matrix holds open a request to `/api/device/events`. Whenever you chang
 
 Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
+### More than one board
+
+With two or more boards paired, a switcher appears beside the name in the dashboard's header: choose one board, or **All boards**. Skip, **Show on matrix now**, messages and reactions then go to that board alone, and the Overview shows what that board has on it. The message box has its own **Send to** choice as well. The choice is kept in the browser.
+
+All boards still share one rotation, so pause, playlists, schedules, brightness and quiet hours apply to every board whichever is chosen, and a board asking for its next app moves the rotation on for the others. To tell boards apart, **Identify** under Settings → Devices shows a board's name on its own panel for a few seconds.
+
 ### Orientation
 
 Each paired matrix can be set, under Settings → Devices → Options, to **auto-rotate** (it reads its accelerometer and turns the picture the right way up when you turn it over) or to stay **locked** the usual way up or upside down. Only a half turn is possible, as apps are drawn 64 dots wide and 32 tall. The buttons keep their jobs whichever way up the picture is. Lying flat, the matrix keeps the way it last was.
@@ -97,7 +103,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | Method | Path | Auth | Returns |
 |---|---|---|---|
 | GET | `/api/apps/execute` | | Next app in the rotation as `image/webp` (`204` if none can run). Failing apps move to the failed list. Renders at most once every 2 s: asked sooner, it returns the current image again. The `X-Brightness` header (0–100) sets the matrix brightness. |
-| GET | `/api/apps/current` | | Last image sent to the matrix, without advancing (`204` if none yet) |
+| GET | `/api/apps/current` | | Last image sent to the matrix, without advancing (`204` if none yet). `?device=<id>` gives what that paired board has on it, where the server knows |
 | GET | `/api/apps` | | JSON list of active apps. `config` is only included when signed in; `hasConfig` indicates whether config exists. GitHub apps include `codeUrl` pointing to the installed commit. |
 | GET | `/api/apps/failed` | | JSON list of failed apps and their errors (config hidden unless signed in), with `attempts` and `nextRetry`. Failed apps are retried after 5 min, 15 min, 45 min, ~2 h, then every 6 h, and rejoin rotation once they render. Saving an app's config retries it within a minute. |
 | GET | `/api/status` | | Active app count, failed count, current app, upcoming apps, and server capabilities. `schedule` includes current brightness, active playlist name, and `display` playback settings so the dashboard mirrors transitions. |
@@ -105,10 +111,10 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | GET | `/api/apps/schema?id=` | | The app's settings schema from pixlet, as JSON |
 | POST | `/api/apps/preview?id=` | ✓ | Renders an app with the config in the request body without saving it |
 | GET / PUT | `/api/apps/config?id=` | ✓ | Reads or saves an app's config in the data folder |
-| POST | `/api/apps/skip` | ✓ | Advances the matrix to the next app |
-| POST | `/api/apps/show?id=` | ✓ | Shows an app on the matrix right away; rotation continues from there |
+| POST | `/api/apps/skip` | ✓ | Advances the matrix to the next app. `?device=<id>` hands it to one paired board only; without it (or `all`), to every board. `404` if that board isn't paired |
+| POST | `/api/apps/show?id=` | ✓ | Shows an app on the matrix right away; rotation continues from there. `&device=<id>` shows it on one paired board and leaves the rotation and the other boards alone |
 | PUT | `/api/apps/rotation?id=` | ✓ | `{"on": false}` takes an app out of the rotation: it stays installed and can still be shown on request, but never comes up by itself. `{"on": true}` puts it back. `/api/apps` marks such apps `"off": true` |
-| POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB"}` (up to 200 characters, single line) → displays the message immediately (scrolling if needed), then resumes rotation |
+| POST | `/api/message` | ✓ | `{"text", "color": "#RRGGBB", "device"}` (up to 200 characters, single line) → displays the message immediately (scrolling if needed), then resumes rotation. `device` is one paired board's id; left out, empty or `all` sends it to every board |
 | DELETE | `/api/apps?id=` | ✓ | Removes an app added via GitHub or upload (local apps in `star_modules` can't be removed here) |
 | POST | `/api/rescan` | ✓ | Rescans apps and clears the failed list |
 | POST | `/api/sources/browse` | ✓ | `{"repo": "owner/repo", "ref": "main"}` → lists apps in a GitHub repository |
@@ -136,12 +142,13 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | GET | `/api/device/events?v=` | device | Returns device state as JSON: `{"version", "brightness", "display", "advance"}`. Responds immediately if `v` differs from the current version, otherwise waits up to 25 s for changes. |
 | GET | `/api/reactions` | ✓ | `{"tiles": [{"id", "kind": "preset"\|"app", "preset", "app", "label", "seconds"}], "presets": [{"id", "name", "v"}]}`: the reactions page's tiles and the built-in animations |
 | PUT | `/api/reactions` | ✓ | `{"tiles": [...]}` replaces the tiles (up to 48; 1 to 30 seconds each) |
-| POST | `/api/reactions/trigger` | ✓ | `{"tile": id, "device": id}` shows a reaction on one connected matrix, then puts back what it was playing. `409` if the matrix is offline |
+| POST | `/api/reactions/trigger` | ✓ | `{"tile": id, "device": id}` shows a reaction on one connected matrix, then puts back what it was playing. With `device` empty or `all` it goes to every connected matrix. `409` if none is connected |
 | GET | `/api/reactions/presets/{id}` | | A built-in animation as WebP. `v` from the list above goes on the address as `?v=`, so a redrawn one is fetched afresh |
 | PUT | `/api/devices/{id}/buttons` | ✓ | `{"short": {"action", "app", "playlist", "minutes"}, "long": {…}}` sets what the Down button does. Actions: `none`, `screen`, `wifi`, `timer`, `status`, `pause`, `back`, `favourite` (needs `app`), `playlist` (needs `playlist`), `nextPlaylist`, `name`, `brightness`, `night` |
 | PUT / DELETE | `/api/devices/{id}/wifi-code` | ✓ | `{"name", "ssid", "password"}` (printable ASCII; `name` is the up-to-10-character label shown beside the QR code, default "Guest WiFi") sends a guest WiFi code to the matrix, or removes it. Needs HTTPS and the matrix online; answers `204` once the matrix confirms, `409` if it's offline, `504` if it doesn't confirm in 15 s. Never stored on the server |
 | PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |
 | POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
+| POST | `/api/devices/{id}/identify` | ✓ | Shows the board's name on its own panel for a few seconds, then puts back what it was playing. `409` if it isn't connected |
 | POST | `/api/devices/{id}/update` | ✓ | `{"action": "install"\|"snooze"\|"remind"}`: install the stored firmware now, hide the matrix's update prompt for 24 hours, or bring it back. `409` if there is no update for it, or it is offline |
 | GET | `/api/firmware` | ✓ | `{"firmware": {"version", "size", "sha256", "addedAt", "source", "signature"}, "releases": {"available", "repo", "auto", "checkedAt", "latest", "error"}, "autoInstall": {"enabled", "time"}}`; `firmware` is `null` if none is stored |
 | PUT | `/api/firmware` | ✓ | Stores the firmware image in the request body (3 MB at most) as the one to offer. `?sig=<base64>` adds a release's signature, which must match |

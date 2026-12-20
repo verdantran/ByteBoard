@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -30,6 +31,8 @@ var hexColorRe = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 type messageRequest struct {
 	Text  string `json:"text"`
 	Color string `json:"color"`
+	// Device is one paired board's ID; empty or "all" sends to every board.
+	Device string `json:"device"`
 }
 
 func (m *messageRequest) validate() error {
@@ -84,12 +87,21 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	device, ok := s.board(w, m.Device)
+	if !ok {
+		return
+	}
 	s.renderMu.Lock()
 	img, took, err := s.render(r.Context(), mod)
 	if err == nil {
 		s.mu.Lock()
-		s.setCurrent(mod, img, took)
-		s.queued = s.current
+		if device == "" {
+			s.setCurrent(mod, img, took)
+			s.queueLocked(s.current, "")
+		} else {
+			// For one board: the others, and the rotation, carry on.
+			s.queueLocked(&Frame{Module: mod, Image: img, At: s.now(), Took: took}, device)
+		}
 		s.mu.Unlock()
 	}
 	s.renderMu.Unlock()
@@ -100,7 +112,7 @@ func (s *Server) handleMessage(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.requestAdvance() // paired devices fetch it straight away
-	slog.Info("message sent", "chars", utf8.RuneCountInString(m.Text))
+	s.fetchNow(device) // paired devices fetch it straight away
+	slog.Info("message sent", "chars", utf8.RuneCountInString(m.Text), "to", cmp.Or(device, "all"))
 	w.WriteHeader(http.StatusNoContent)
 }

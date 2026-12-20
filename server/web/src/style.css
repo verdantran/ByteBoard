@@ -107,6 +107,20 @@ h3 { font-size: 1.125rem; line-height: 1.3; letter-spacing: -.015em; }
 .top nav .pill { color: var(--ink); background: var(--haze); margin-left: .25rem; font-weight: 600; transition: background .2s; }
 .top nav .pill:hover { color: var(--ink); background: #fff; }
 .top nav a[aria-current="page"]:not(.pill) { anchor-name: --nav-current; }
+/* The board the dashboard is talking to, beside the name: a pill and its list. */
+.board-pick { position: relative; margin: 0 auto 0 1rem; min-width: 0; }
+.board-pill { display: inline-flex; align-items: center; gap: .5rem; max-width: 100%; height: 2.5rem; padding: 0 .9rem; border-radius: 99px; border: 1px solid var(--line); background: var(--glass); color: var(--haze); font-size: .875rem; font-weight: 500; transition: border-color .2s, background .2s; }
+.board-pill:hover, .board-pill[aria-expanded="true"] { border-color: var(--line-strong); background: var(--glass-strong); }
+.board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dot-live.all { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.board-menu { position: absolute; z-index: 6; top: calc(100% + .5rem); left: 0; width: min(20rem, calc(100vw - 2.5rem)); display: flex; flex-direction: column; gap: 2px; padding: .4rem; border-radius: 1.25rem; border: 1px solid var(--line-strong); background: #121217; box-shadow: 0 30px 60px -20px #000; }
+.board-menu button { display: flex; align-items: center; gap: .75rem; width: 100%; min-height: 2.75rem; padding: .6rem .75rem; border: 0; border-radius: .9rem; background: none; color: var(--haze); text-align: left; transition: background .2s; }
+.board-menu button:hover { background: var(--glass); }
+.board-menu button[aria-pressed="true"] { background: var(--glass-strong); }
+.board-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: .9375rem; }
+.board-row strong { font-weight: 600; overflow-wrap: anywhere; }
+.board-row span { font-size: .78rem; color: var(--mist); overflow-wrap: anywhere; }
+.board-note { padding: .5rem .75rem .35rem; font-size: .78rem; line-height: 1.45; color: var(--mist); }
 .nav-bubble {
   position: absolute; z-index: 0; pointer-events: none; border-radius: 99px;
   /* Until the script places it, sit on the current link (where the browser can). */

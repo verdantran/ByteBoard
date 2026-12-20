@@ -109,6 +109,14 @@ type deviceView struct {
 	Flipped     bool   `json:"flipped"`
 	// Update is there when the stored firmware isn't what the device runs.
 	Update *deviceUpdate `json:"update,omitempty"`
+	// Showing is what it has on its panel, as far as the server knows.
+	Showing *deviceShowing `json:"showing,omitempty"`
+}
+
+type deviceShowing struct {
+	ID   string    `json:"id"`
+	Name string    `json:"name"`
+	At   time.Time `json:"at"`
 }
 
 func hashToken(token string) string {
@@ -321,8 +329,7 @@ func (s *Server) nextForDevice(r *http.Request, device string, screenOff bool) (
 		s.mu.Unlock()
 		return f.Module, f.Image, nil
 	}
-	queued := s.queued
-	s.queued = nil
+	queued := s.takeQueuedLocked(device)
 	if cur := s.current; queued == nil && cur != nil && s.darkLocked(screenOff) {
 		s.mu.Unlock()
 		return cur.Module, cur.Image, nil
@@ -362,6 +369,9 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 			v.Flipped = st.Flipped
 			v.WifiCode = st.WifiCode != "" && st.WifiCode != "none"
 			v.Update = s.deviceUpdateLocked(d.ID)
+		}
+		if f := s.showingLocked(d.ID); f != nil {
+			v.Showing = &deviceShowing{ID: f.Module.ID, Name: f.Module.Name, At: f.At}
 		}
 		out = append(out, v)
 	}
@@ -438,6 +448,7 @@ func (s *Server) handleRemoveDevice(w http.ResponseWriter, r *http.Request) {
 	delete(s.pendingWifi, id)
 	delete(s.reacting, id)
 	delete(s.lastServed, id)
+	delete(s.deviceQueued, id)
 	delete(s.deviceAdvance, id)
 	delete(s.wake, id)
 	delete(s.lastPress, id)

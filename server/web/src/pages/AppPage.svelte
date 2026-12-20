@@ -6,6 +6,7 @@
   import { guard, navigate, route } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { chosenBoard, boardQuery } from '../lib/boards.svelte.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
   import ConfigField from '../components/ConfigField.svelte';
@@ -150,8 +151,8 @@
   async function show() {
     sending = true;
     try {
-      await api('/api/apps/show?id=' + encodeURIComponent(id), { method: 'POST' });
-      toast(`Showing ${app.name} on the matrix`);
+      await api('/api/apps/show?id=' + encodeURIComponent(id) + boardQuery('&'), { method: 'POST' });
+      toast(`Showing ${app.name} on ${chosenBoard()?.name ?? 'the matrix'}`);
     } catch (e) {
       toast(e.message, { bad: true });
     } finally {

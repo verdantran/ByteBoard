@@ -8,17 +8,15 @@
   import { navigate } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { chosenBoard } from '../lib/boards.svelte.js';
   import Matrix from '../components/Matrix.svelte';
   import Thumb from '../components/Thumb.svelte';
-
-  const DEVICE_KEY = 'byteboard.react.device';
 
   let ready = $state(false);
   let tiles = $state([]);
   let presets = $state([]);
   let apps = $state([]);
   let devices = $state([]);
-  let device = $state('');
   let editing = $state(false);
   let draft = $state([]);      // the tiles while editing
   let saving = $state(false);
@@ -29,20 +27,19 @@
   const art = $state({});      // preset id -> its animation, for the tiles
 
   const shown = $derived(editing ? draft : tiles);
-  const target = $derived(devices.find((d) => d.id === device) || null);
+  // The board chosen in the header; none chosen (or only one paired): every board.
+  const target = $derived(chosenBoard());
   const appName = (id) => apps.find((a) => a.id === id)?.name;
   const title = (t) => t.label || (t.kind === 'preset' ? presets.find((p) => p.id === t.preset)?.name : appName(t.app)) || 'Removed app';
 
   async function loadDevices() {
     try {
       devices = await api('/api/devices');
-      if (!devices.some((d) => d.id === device)) device = (devices.find((d) => d.online) || devices[0])?.id ?? '';
     } catch { /* keep the last list */ }
   }
 
   onMount(() => {
     document.title = 'React · ByteBoard';
-    try { device = localStorage.getItem(DEVICE_KEY) || ''; } catch { /* no storage: first online device */ }
     let timer = 0;
     (async () => {
       const status = await api('/api/status');
@@ -65,15 +62,10 @@
     return () => { clearInterval(timer); clearTimeout(liveTimer); };
   });
 
-  function pick(e) {
-    device = e.currentTarget.value;
-    try { localStorage.setItem(DEVICE_KEY, device); } catch { /* it still works for this visit */ }
-  }
-
   async function react(t) {
-    if (!device) { toast('Pair a matrix in Settings first.', { bad: true }); return; }
+    if (!devices.length) { toast('Pair a matrix in Settings first.', { bad: true }); return; }
     try {
-      await api('/api/reactions/trigger', { method: 'POST', json: { tile: t.id, device } });
+      await api('/api/reactions/trigger', { method: 'POST', json: { tile: t.id, device: target?.id ?? '' } });
       live = { id: t.id, seconds: t.seconds };
       clearTimeout(liveTimer);
       liveTimer = setTimeout(() => { live = null; }, t.seconds * 1000);
@@ -122,11 +114,7 @@
     </div>
     {#if ready}
       <div class="tools">
-        {#if devices.length > 1}
-          <select class="input" aria-label="Matrix to send reactions to" value={device} onchange={pick}>
-            {#each devices as d (d.id)}<option value={d.id}>{d.name}{d.online ? '' : ' (offline)'}</option>{/each}
-          </select>
-        {/if}
+        {#if devices.length > 1}<span class="muted" style="font-size: .8125rem">Sending to {target ? target.name : 'all boards'}</span>{/if}
         {#if editing}
           <button class="btn ghost" type="button" onclick={() => { editing = false; }}>Cancel</button>
           <button class="btn primary" class:busy={saving} type="button" disabled={saving} onclick={save}><span class="label">{saving ? 'Saving…' : 'Done'}</span></button>
@@ -226,7 +214,6 @@
 <style>
   .react { gap: 1.75rem; }
   .tools { display: flex; flex-direction: row !important; align-items: center; gap: .5rem; flex-wrap: wrap; }
-  .tools select { width: auto; max-width: 12rem; border-radius: 99px; }
 
   /* Two tiles across on a phone, more as there's room. */
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 44vw), 1fr)); gap: .75rem; }

@@ -258,12 +258,12 @@ func (s *Server) runAction(ctx context.Context, a ButtonAction) buttonReply {
 		if prev == "" {
 			return buttonReply{Icon: "back", Title: "BACK", Text: "nothing before"}
 		}
-		if _, err := s.Show(ctx, prev); err != nil {
+		if _, err := s.Show(ctx, prev, ""); err != nil {
 			return buttonReply{Icon: "warn", Title: "BACK", Text: "can't show it"}
 		}
 		s.requestAdvance()
 	case "favourite":
-		if _, err := s.Show(ctx, a.App); err != nil {
+		if _, err := s.Show(ctx, a.App, ""); err != nil {
 			return buttonReply{Icon: "warn", Title: "FAVOURITE", Text: "can't show it"}
 		}
 		s.requestAdvance()
@@ -321,7 +321,7 @@ func (s *Server) showNext(ctx context.Context) bool {
 		return false
 	}
 	s.mu.Lock()
-	s.queued = s.current
+	s.queueLocked(s.current, "")
 	s.mu.Unlock()
 	s.requestAdvance()
 	return true
