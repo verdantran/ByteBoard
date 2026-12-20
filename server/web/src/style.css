@@ -407,6 +407,8 @@ dialog .bezel { padding: .5rem; border-radius: 1.1rem; box-shadow: none; }
 .quiet-day button[aria-pressed="true"] { background: var(--haze); border-color: transparent; color: var(--ink); }
 .quiet-day button:active { transform: scale(.94); }
 .quiet-day .input:disabled { opacity: .4; }
+/* The time for automatic firmware updates sits in a line of small text. */
+input[type="time"].input.auto-time { width: 6.5rem; height: 2.25rem; line-height: calc(2.25rem - 2px); padding-inline: .6rem; font-size: .8125rem; }
 .app-picks { display: flex; flex-wrap: wrap; gap: .4rem; max-height: 13.75rem; overflow: auto; padding: 2px; }
 .pick { display: inline-flex; align-items: center; gap: .4rem; min-height: 2.25rem; padding: 0 .85rem; border-radius: 99px; border: 1px solid var(--line); background: var(--sunken); color: var(--mist); font-size: .8125rem; transition: background .2s, color .2s, border-color .2s; }
 .pick:hover { color: var(--haze); border-color: var(--line-strong); }

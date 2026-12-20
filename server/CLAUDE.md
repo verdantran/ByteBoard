@@ -58,7 +58,9 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
   that value can differ between devices.
 - `firmware.go`: the firmware image offered to paired devices (`firmware.json` and `firmware/firmware.bin`), which
   devices are behind it, the snoozed prompts and the install request. Version numbers are compared in
-  `versionNewer`; a build whose version isn't `X.Y.Z` is never prompted.
+  `versionNewer`; a build whose version isn't `X.Y.Z` is never prompted. Automatic installs (`autoInstallDue`)
+  are off unless turned on, and must stay limited to signed images, to devices on an older numbered release, and
+  to one automatic try per version per device (`tried`), so a release that fails can't restart a board every night.
 - `releases.go`: the daily check of the project's GitHub releases for signed firmware (`FIRMWARE_REPO`). The
   release key's public half is `builtin/firmware_release_key.pub`, and must be the same file as
   `../firmware/release_key.pub` (a test checks). Never store a release whose signature doesn't verify.

@@ -193,3 +193,175 @@ func TestFirmwareUpdateFlow(t *testing.T) {
 		t.Fatalf("update after delete = %+v", u)
 	}
 }
+
+func TestFirmwareInstallsItselfWhenAsked(t *testing.T) {
+	sign := testReleaseKey(t)
+	releases := []fakeRelease{signedRelease(sign, "0.3.0")}
+	s, h := releaseServer(t, &releases)
+	now := time.Date(2026, 12, 14, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	clock := func(day int, hhmm string) {
+		c, _ := time.Parse("15:04", hhmm)
+		now = time.Date(2026, 12, 14+day, c.Hour(), c.Minute(), 0, 0, time.UTC)
+	}
+	id, token := pair(t, h, "Kitchen")
+	// The device says it is there, running version v, and hears its update.
+	event := func(v string) *eventUpdate {
+		t.Helper()
+		rec := deviceDo(h, "/api/device/events", token, map[string]string{"X-Firmware-Version": v})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("events: %d %s", rec.Code, rec.Body)
+		}
+		return decode[updateEvent](t, rec).Update
+	}
+	autoAt := func() string {
+		t.Helper()
+		for _, d := range decode[[]deviceView](t, do(h, "GET", "/api/devices", "", bearer)) {
+			if d.ID == id && d.Update != nil {
+				return d.Update.AutoAt
+			}
+		}
+		return ""
+	}
+	check := func() {
+		t.Helper()
+		if rec := do(h, "POST", "/api/firmware/check", "", bearer); rec.Code != http.StatusOK {
+			t.Fatalf("check: %d %s", rec.Code, rec.Body)
+		}
+	}
+	check()
+
+	// Off until someone turns it on.
+	clock(1, "03:10")
+	if u := event("0.2.0"); u == nil || u.Install != 0 {
+		t.Fatalf("update = %+v", u)
+	}
+	if n := s.autoInstallDue(); n != 0 || autoAt() != "" {
+		t.Fatalf("installed by itself while off: %d asked, autoAt %q", n, autoAt())
+	}
+
+	if rec := do(h, "PUT", "/api/firmware/auto-install", `{"enabled":true}`, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", rec.Code)
+	}
+	for _, bad := range []string{`{}`, `{"enabled":true,"time":"3am"}`, `{"time":"25:00"}`} {
+		if rec := do(h, "PUT", "/api/firmware/auto-install", bad, bearer); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, rec.Code)
+		}
+	}
+	rec := do(h, "PUT", "/api/firmware/auto-install", `{"enabled":true,"time":"04:30"}`, bearer)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("turn on: %d %s", rec.Code, rec.Body)
+	}
+	if got := decode[struct{ AutoInstall autoInstall }](t, rec).AutoInstall; got != (autoInstall{Enabled: true, Time: "04:30"}) {
+		t.Fatalf("setting = %+v", got)
+	}
+	if got := autoAt(); got != "04:30" {
+		t.Fatalf("the dashboard is told %q", got)
+	}
+
+	// Not before the time, nor an hour or more after it.
+	for _, at := range []string{"04:29", "05:30", "12:00"} {
+		clock(1, at)
+		event("0.2.0")
+		if n := s.autoInstallDue(); n != 0 {
+			t.Fatalf("asked at %s", at)
+		}
+	}
+	// A device that isn't there is not asked; it would take the number it
+	// finds on its return as where it starts counting.
+	clock(2, "04:40")
+	if n := s.autoInstallDue(); n != 0 {
+		t.Fatal("asked a device that is offline")
+	}
+	// At the time, once.
+	clock(3, "04:30")
+	event("0.2.0")
+	if n := s.autoInstallDue(); n != 1 {
+		t.Fatalf("asked %d devices, want 1", n)
+	}
+	if u := event("0.2.0"); u == nil || u.Install != now.UnixMilli() || u.Version != "0.3.0" {
+		t.Fatalf("update after the automatic ask = %+v", u)
+	}
+	if n := s.autoInstallDue(); n != 0 {
+		t.Fatal("asked twice")
+	}
+
+	// The device downloads it but comes back on the version it had. It isn't
+	// sent the same version by itself again, even after the server restarts.
+	if rec := deviceDo(h, "/api/device/firmware", token, nil); rec.Code != http.StatusOK {
+		t.Fatalf("download: %d", rec.Code)
+	}
+	s.mu.Lock()
+	s.install = map[string]installAsk{}
+	s.mu.Unlock()
+	clock(4, "04:31")
+	event("0.2.0")
+	if n := s.autoInstallDue(); n != 0 || autoAt() != "" {
+		t.Fatalf("tried a version again that didn't take: %d asked, autoAt %q", n, autoAt())
+	}
+	// Someone can still install it by hand.
+	if rec := do(h, "POST", "/api/devices/"+id+"/update", `{"action":"install"}`, bearer); rec.Code != http.StatusNoContent {
+		t.Fatalf("install by hand: %d", rec.Code)
+	}
+
+	// A later release is a fresh start.
+	releases = append(releases, signedRelease(sign, "0.4.0"))
+	s.mu.Lock()
+	s.releases.CheckedAt = time.Time{}
+	s.mu.Unlock()
+	check()
+	clock(5, "04:45")
+	if u := event("0.2.0"); u == nil || u.Version != "0.4.0" || u.Install != 0 {
+		t.Fatalf("update for 0.4.0 = %+v", u)
+	}
+	if n := s.autoInstallDue(); n != 1 {
+		t.Fatalf("0.4.0: asked %d devices, want 1", n)
+	}
+	// A build that isn't a numbered release is left alone, as is a device
+	// that is up to date.
+	for _, v := range []string{"70bd3f4-dirty", "0.4.0", "0.5.0"} {
+		s.mu.Lock()
+		s.install = map[string]installAsk{}
+		s.mu.Unlock()
+		event(v)
+		if n := s.autoInstallDue(); n != 0 {
+			t.Errorf("asked a device running %s", v)
+		}
+	}
+
+	// An image without a signature never installs itself.
+	if rec := do(h, "PUT", "/api/firmware", fakeFirmware("0.9.0"), bearer); rec.Code != http.StatusOK {
+		t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+	}
+	if u := event("0.4.0"); u == nil || u.Version != "0.9.0" {
+		t.Fatalf("update for the upload = %+v", u)
+	}
+	if n := s.autoInstallDue(); n != 0 || autoAt() != "" {
+		t.Fatalf("an unsigned image installed itself: %d asked, autoAt %q", n, autoAt())
+	}
+
+	// The setting survives a restart.
+	s2, err := NewServer(t.TempDir(), fakeRenderer{}, WithStore(s.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s2.autoInstall != (autoInstall{Enabled: true, Time: "04:30"}) {
+		t.Fatalf("after restart: %+v", s2.autoInstall)
+	}
+	// Turning it off leaves the time alone.
+	rec = do(h, "PUT", "/api/firmware/auto-install", `{"enabled":false}`, bearer)
+	if got := decode[struct{ AutoInstall autoInstall }](t, rec).AutoInstall; got != (autoInstall{Time: "04:30"}) {
+		t.Fatalf("turned off = %+v", got)
+	}
+}
+
+func TestAutoInstallStartsOff(t *testing.T) {
+	s, h, _ := storeServer(t, []string{"a.star"})
+	if s.autoInstall != (autoInstall{Time: defaultAutoInstall}) {
+		t.Fatalf("default = %+v", s.autoInstall)
+	}
+	got := decode[struct{ AutoInstall autoInstall }](t, do(h, "GET", "/api/firmware", "", bearer))
+	if got.AutoInstall.Enabled || got.AutoInstall.Time != "03:00" {
+		t.Fatalf("GET /api/firmware = %+v", got.AutoInstall)
+	}
+}

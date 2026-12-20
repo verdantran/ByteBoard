@@ -94,6 +94,8 @@ type Server struct {
 	firmwareImage []byte                // the image itself
 	snoozed       map[string]time.Time  // device ID -> when its update prompt comes back
 	install       map[string]installAsk // device ID -> the install asked for, if any
+	autoInstall   autoInstall           // installing updates at a set time
+	tried         map[string]string     // device ID -> the version it has downloaded
 	releases      releaseState          // the checks for releases on GitHub (releases.go)
 	releaseMu     sync.Mutex            // one check at a time
 	firmwareRepo  string                // owner/repo whose releases are fetched
@@ -155,6 +157,8 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		deviceAdvance: map[string]int64{},
 		snoozed:       map[string]time.Time{},
 		install:       map[string]installAsk{},
+		autoInstall:   autoInstall{Time: defaultAutoInstall},
+		tried:         map[string]string{},
 		firmwareRepo:  defaultFirmwareRepo,
 		pick:          rand.IntN,
 		lastServed:    map[string]*Frame{},
@@ -678,6 +682,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("DELETE /api/firmware", auth.Require(s.handleDeleteFirmware))
 	mux.HandleFunc("POST /api/firmware/check", auth.Require(s.handleCheckFirmware))
 	mux.HandleFunc("PUT /api/firmware/releases", auth.Require(s.handlePutReleases))
+	mux.HandleFunc("PUT /api/firmware/auto-install", auth.Require(s.handlePutAutoInstall))
 	mux.HandleFunc("POST /api/devices/{id}/update", auth.Require(s.handleDeviceUpdate))
 
 	// Sign-in.

@@ -54,10 +54,11 @@ A paired matrix can be updated over the air. The server keeps one firmware image
 - **By upload.** Under Settings → Devices, upload a `firmware.bin` from a firmware build (see the firmware readme). The server reads the version out of the image and checks it is ByteBoard firmware for the right chip.
 
 - A matrix running an older numbered release shows a prompt on its panel: a yellow corner with an up arrow. **Remind me tomorrow** hides it for 24 hours.
-- Nothing installs by itself. **Install update** makes the matrix download the image over its paired connection, check it against the SHA-256 the server gave, and restart into it. It takes about a minute.
+- Nothing installs by itself unless you turn that on (below). **Install update** makes the matrix download the image over its paired connection, check it against the SHA-256 the server gave, and restart into it. It takes about a minute.
 - After the restart the new firmware must reach the server within five minutes, or the matrix goes back to the version it had.
 - A matrix on a development build (its version is a commit, not a number) is never prompted, but Install update is still there.
 - Releases are signed, and the signature goes to the matrix with the image. A matrix running release firmware installs nothing without a good signature, so even its own server can't give it other code. A matrix running firmware you built yourself also takes unsigned images from the server it is paired with, so only upload firmware you built or trust.
+- **Automatic updates** are off to begin with. Turn on **Install new releases automatically** under Settings → Devices → Firmware options and choose a time (in the server's time zone, `TZ`); 03:00 unless you change it. During the hour from that time, the server asks each online matrix on an older numbered release to install the stored firmware, as if you had pressed Install update. Only a signed image installs this way. A matrix that downloads a version and comes back still on its old one isn't sent that version automatically again; install it by hand, or wait for the next release. A matrix that was offline is asked on a later day.
 
 The first firmware that can do this has to be flashed over USB once.
 
@@ -142,11 +143,12 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | PUT | `/api/devices/{id}/orientation` | ✓ | `{"orientation": "auto"\|"normal"\|"flipped"}` sets which way up the matrix draws |
 | POST | `/api/devices/{id}/wake` | ✓ | Turns the panel back on after it was turned off from its button |
 | POST | `/api/devices/{id}/update` | ✓ | `{"action": "install"\|"snooze"\|"remind"}`: install the stored firmware now, hide the matrix's update prompt for 24 hours, or bring it back. `409` if there is no update for it, or it is offline |
-| GET | `/api/firmware` | ✓ | `{"firmware": {"version", "size", "sha256", "addedAt", "source", "signature"}, "releases": {"available", "repo", "auto", "checkedAt", "latest", "error"}}`; `firmware` is `null` if none is stored |
+| GET | `/api/firmware` | ✓ | `{"firmware": {"version", "size", "sha256", "addedAt", "source", "signature"}, "releases": {"available", "repo", "auto", "checkedAt", "latest", "error"}, "autoInstall": {"enabled", "time"}}`; `firmware` is `null` if none is stored |
 | PUT | `/api/firmware` | ✓ | Stores the firmware image in the request body (3 MB at most) as the one to offer. `?sig=<base64>` adds a release's signature, which must match |
 | DELETE | `/api/firmware` | ✓ | Removes the stored firmware |
 | POST | `/api/firmware/check` | ✓ | Looks for a newer firmware release on GitHub now and stores it if there is one; replies like `GET /api/firmware`. `502` with the reason if the check fails |
 | PUT | `/api/firmware/releases` | ✓ | `{"auto": true\|false}` turns the daily check for releases on or off |
+| PUT | `/api/firmware/auto-install` | ✓ | `{"enabled": true\|false, "time": "HH:MM"}` (either or both) turns automatic installs on or off and sets their time of day; replies like `GET /api/firmware` |
 | PUT | `/api/playback` | ✓ | `{"paused": true or false}` holds the matrix on the current app, or lets it move on. A paused app is still rendered afresh each time the matrix asks, so a clock keeps the time. |
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
 | POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"icon", "title", "text", "level", "ms"}`, the card for the panel to show. `did=` marks a press the matrix handled itself |
