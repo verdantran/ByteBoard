@@ -7,6 +7,7 @@
   import { guard, navigate } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { ask } from '../lib/ask.svelte.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
   import PairingMatrix from '../components/PairingMatrix.svelte';
@@ -135,7 +136,7 @@
   }
 
   async function updateDevice(d, action) {
-    if (action === 'install' && !confirm(`Install firmware ${d.update.version} on ${d.name}? It takes about a minute and the matrix restarts. Keep it plugged in.`)) return;
+    if (action === 'install' && !await ask({ title: `Install firmware ${d.update.version} on ${d.name}?`, text: 'It takes about a minute and the matrix restarts. Keep it plugged in.', confirm: 'Install update' })) return;
     try {
       await api(`/api/devices/${encodeURIComponent(d.id)}/update`, { method: 'POST', json: { action } });
       if (action === 'install') {
@@ -290,7 +291,7 @@
   }
 
   async function removeDevice(d) {
-    if (!confirm(`Remove ${d.name}? Its token will be revoked immediately.`)) return;
+    if (!await ask({ title: `Remove ${d.name}?`, text: 'Its token will be revoked immediately.', confirm: 'Remove', danger: true })) return;
     try {
       await api('/api/devices/' + encodeURIComponent(d.id), { method: 'DELETE' });
       toast(`Removed ${d.name}`);

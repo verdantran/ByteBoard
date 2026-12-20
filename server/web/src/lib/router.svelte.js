@@ -2,6 +2,7 @@
 // between pages is a view transition where the browser has them.
 
 import { tick } from 'svelte';
+import { ask } from './ask.svelte.js';
 
 // Old addresses (/add.html) still work.
 const clean = (path) => {
@@ -23,7 +24,7 @@ export function guard(fn) {
   guards.add(fn);
   return () => guards.delete(fn);
 }
-const mayLeave = () => ![...guards].some((g) => g()) || confirm('You have unsaved changes. Leave this page?');
+const unsaved = () => [...guards].some((g) => g());
 
 function show(url, { back, top }) {
   const update = async () => {
@@ -43,11 +44,16 @@ function show(url, { back, top }) {
 export function navigate(href, { replace = false, force = false } = {}) {
   const url = new URL(href, location.href);
   if (clean(url.pathname) === route.path && url.search === route.query) return;
-  if (!force && !mayLeave()) return;
-  const back = depth(clean(url.pathname)) < depth(route.path);
-  if (replace) history.replaceState({ i: index }, '', url);
-  else history.pushState({ i: ++index }, '', url);
-  show(url, { back, top: true });
+  const go = () => {
+    const back = depth(clean(url.pathname)) < depth(route.path);
+    if (replace) history.replaceState({ i: index }, '', url);
+    else history.pushState({ i: ++index }, '', url);
+    show(url, { back, top: true });
+  };
+  if (force || !unsaved()) return go();
+  // Unsaved work: ask first, in the dashboard's own dialog.
+  ask({ title: 'Leave this page?', text: 'You have unsaved changes, and leaving will lose them.', confirm: 'Leave', cancel: 'Stay', danger: true })
+    .then((yes) => { if (yes) go(); });
 }
 
 addEventListener('popstate', (e) => {

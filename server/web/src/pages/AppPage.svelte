@@ -6,6 +6,7 @@
   import { guard, navigate, route } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { ask } from '../lib/ask.svelte.js';
   import { chosenBoard, boardQuery } from '../lib/boards.svelte.js';
   import { replay } from '../lib/actions.js';
   import Matrix from '../components/Matrix.svelte';
@@ -183,7 +184,7 @@
   }
 
   async function remove() {
-    if (!confirm(`Remove ${app.name}? Its files and saved settings will be deleted.`)) return;
+    if (!await ask({ title: `Remove ${app.name}?`, text: 'Its files and saved settings will be deleted.', confirm: 'Remove', danger: true })) return;
     removing = true;
     try {
       await api('/api/apps?id=' + encodeURIComponent(id), { method: 'DELETE' });

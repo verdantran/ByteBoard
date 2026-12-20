@@ -8,6 +8,7 @@
   import { DAYS, whenText } from '../lib/schedule.js';
   import { replay } from '../lib/actions.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { ask } from '../lib/ask.svelte.js';
   import Thumb from './Thumb.svelte';
 
   let { apps, routines, brightness = 30, onsaved, ondeleted } = $props();
@@ -115,7 +116,7 @@
 
   async function remove() {
     const p = editing;
-    if (!p || !confirm(`Delete “${p.name}”${scheduleOf(p) ? ' and its schedule' : ''}? Its apps will stay in your library.`)) return;
+    if (!p || !await ask({ title: `Delete “${p.name}”${scheduleOf(p) ? ' and its schedule' : ''}?`, text: 'Its apps will stay in your library.', confirm: 'Delete', danger: true })) return;
     try {
       // The server keeps a playlist that still has a schedule, so those go first.
       for (const r of routines.filter((x) => x.playlist === p.id)) await api('/api/routines/' + encodeURIComponent(r.id), { method: 'DELETE' });
