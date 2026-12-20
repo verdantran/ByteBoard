@@ -389,6 +389,10 @@ dialog ul b { color: var(--haze); font-weight: 600; }
 .pair-status.ok { color: var(--mint); }
 .pair-status .dot-live.off { background: var(--amber); box-shadow: 0 0 8px var(--amber); animation: blink 1.6s ease-in-out infinite; }
 dialog .bezel { padding: .5rem; border-radius: 1.1rem; box-shadow: none; }
+/* A yes-or-no question (components/Ask.svelte): narrower, and its buttons fill the width on a phone. */
+dialog.ask { width: min(26rem, calc(100vw - 2rem)); }
+dialog.ask h2 { overflow-wrap: anywhere; text-wrap: balance; }
+@media (max-width: 30rem) { dialog.ask .dialog-actions .btn { flex: 1 1 8rem; justify-content: center; } }
 .dialog-actions { display: flex; gap: .5rem; justify-content: flex-end; flex-wrap: wrap; padding-top: .35rem; }
 .wide-dialog { width: min(40rem, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); }
 .wide-dialog form { gap: 1.5rem; }

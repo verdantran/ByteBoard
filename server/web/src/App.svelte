@@ -6,6 +6,7 @@
   import Field from './components/Field.svelte';
   import Header from './components/Header.svelte';
   import Toasts from './components/Toasts.svelte';
+  import Ask from './components/Ask.svelte';
   import Overview from './pages/Overview.svelte';
   import Library from './pages/Library.svelte';
   import AppPage from './pages/AppPage.svelte';
@@ -38,3 +39,4 @@
   <Page />
 {/key}
 <Toasts />
+<Ask />
