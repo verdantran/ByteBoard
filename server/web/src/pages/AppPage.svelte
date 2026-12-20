@@ -17,7 +17,8 @@
   let status = $state(null);
   let app = $state(null);
   let missing = $state(false);
-  let position = $state(''); // "App 03 of 12 · in rotation · from GitHub"
+  let appIndex = $state(-1);
+  let appTotal = $state(0);
   let failure = $state(null);
   let inRotation = $state(false);
 
@@ -38,10 +39,18 @@
   let switching = $state(false);
   let saveBtn = $state();
 
+  const board = $derived(chosenBoard());
   const authed = $derived(!!status?.auth.authenticated);
   const dirty = $derived(fields.some((f) => (values[f.id] ?? '') !== (saved[f.id] ?? '')));
   const entries = (v) => fields.filter((f) => v[f.id] !== undefined && v[f.id] !== '').map((f) => ({ id: f.id, value: v[f.id] }));
   const github = $derived(app?.codeUrl?.startsWith('https://github.com/') ? app.codeUrl : '');
+  const position = $derived.by(() => {
+    if (!app) return '';
+    const where = { local: 'Local folder', github: 'GitHub', upload: 'Uploaded' }[app.source] || app.source;
+    return appIndex >= 0
+      ? `App ${appIndex + 1} of ${appTotal} · ${app.off ? 'Out of rotation' : 'In rotation'} · ${where}`
+      : `Failed · ${where}`;
+  });
 
   async function load() {
     const [st, list, failed] = await Promise.all([api('/api/status'), api('/api/apps'), api('/api/apps/failed')]);
@@ -57,10 +66,8 @@
     }
     document.title = app.name + ' · ByteBoard';
     inRotation = idx >= 0;
-    const where = { local: 'Local folder', github: 'GitHub', upload: 'Uploaded' }[app.source] || app.source;
-    position = idx >= 0
-      ? `App ${idx + 1} of ${list.length} · In rotation · ${where}`
-      : `Failed · ${where}`;
+    appIndex = idx;
+    appTotal = list.length;
     failure = f ?? null;
     renderPreview({ fresh: false });
     await loadConfig();
@@ -167,7 +174,7 @@
     try {
       await api('/api/apps/rotation?id=' + encodeURIComponent(id), { method: 'PUT', json: { on } });
       app.off = !on;
-      toast(on ? `${app.name} is back in the rotation` : `${app.name} is out of the rotation. It stays installed.`);
+      toast(on ? `${app.name} is back in rotation` : `${app.name} is out of rotation. It stays installed.`);
     } catch (e) {
       toast(e.message, { bad: true });
     } finally {
@@ -217,7 +224,7 @@
         </button>
       {/if}
       {#if authed && inRotation}
-        <button class="btn primary" class:busy={sending} type="button" disabled={sending} title="Display this app on the matrix right away" onclick={show}><span class="label">{sending ? 'Sending…' : 'Show on matrix'}</span></button>
+        <button class="btn primary" class:busy={sending} type="button" disabled={sending} title={board ? `Show this app on ${board.name} right away` : 'Show this app on the matrix right away'} onclick={show}><span class="label">{sending ? 'Sending…' : 'Show on matrix'}</span></button>
       {/if}
       {#if authed && inRotation}
         <button class="btn" class:busy={switching} type="button" disabled={switching} aria-pressed={!!app.off}
@@ -263,7 +270,7 @@
               </button>
             </div>
             <span style="display: flex; justify-content: space-between; gap: .75rem; font-size: .75rem">
-              <span class="faint">Saved on this server</span>
+              <span class="faint">{status.canSaveConfig ? 'Saved on this server' : 'Saving is disabled on this server'}</span>
               {#if dirty}<span style="font-weight: 600; color: var(--accent)">Unsaved changes</span>{/if}
             </span>
           </div>

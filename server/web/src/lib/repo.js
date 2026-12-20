@@ -41,7 +41,7 @@ export function traitBadges(x) {
   const out = [];
   const add = (icon, label, title, warn = false) => out.push({ icon, label, title, warn });
   if (x.network) {
-    const sites = x.hosts?.length ? ' Hosts found in code: ' + x.hosts.join(', ') + '.' : ' Builds URLs dynamically at run time.';
+    const sites = x.hosts?.length ? ' Hosts found in code: ' + x.hosts.join(', ') + '.' : ' Connects to addresses chosen while running.';
     add('internet', 'Internet', 'Connects to the internet.' + sites);
   } else {
     add('offline', 'Offline', 'Runs completely offline on your server.');

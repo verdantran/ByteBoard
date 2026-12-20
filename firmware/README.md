@@ -57,7 +57,7 @@ the device instead of giving it an image URL. A paired device:
 - picks up brightness and playback changes, and skips or "show now" from the
   dashboard, within a second or two.
 
-In the dashboard, open Settings → Devices, choose **Pair a device**, then run:
+In the dashboard, open Settings → Devices, choose **Pair device**, then run:
 ```
 ~/.platformio/penv/bin/python tools/configure.py --server https://<server>:3443
 ```
@@ -171,11 +171,11 @@ upload a `firmware.bin` in the dashboard under Settings → Devices.
 - When the server holds a newer release than the device runs, the panel shows
   a yellow corner with an up arrow at its top right. It can be hidden for a
   day from the dashboard.
-- Installing is always started by a person, from the dashboard. The panel
-  shows a progress card, the board writes the image to its spare app
-  partition, checks it against the SHA-256 the server gave and its
-  signature, and restarts. The
-  buttons do nothing meanwhile.
+- Nothing installs by itself unless you turn on automatic updates in the
+  dashboard (Settings → Devices → Firmware options); otherwise, installing is
+  started from the dashboard. The panel shows a progress card, the board writes
+  the image to its spare app partition, checks it against the SHA-256 the
+  server gave and its signature, and restarts. The buttons do nothing meanwhile.
 - A power cut during the download does no harm: the running firmware is not
   touched until the new image is complete and checked.
 - After the restart the new firmware is on trial. If it doesn't hear from the

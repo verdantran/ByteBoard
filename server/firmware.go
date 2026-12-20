@@ -185,7 +185,7 @@ func inspectFirmware(img []byte) (string, error) {
 	}
 	i := bytes.Index(img, []byte(firmwareMarker))
 	if i < 0 {
-		return "", errors.New("That image isn't ByteBoard firmware, or is from before updates over the air.")
+		return "", errors.New("That image isn't ByteBoard firmware, or is too old for over-the-air updates.")
 	}
 	rest := img[i+len(firmwareMarker):]
 	end := bytes.IndexByte(rest, 0)
@@ -536,7 +536,7 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 		st := s.deviceStatus[id]
 		if st.Waiting == 0 && s.now().Sub(st.LastSeen) >= onlineWindow {
 			s.mu.Unlock()
-			http.Error(w, "The device is offline. Try again when it is back.", http.StatusConflict)
+			http.Error(w, "The device is offline. Try again when it's back online.", http.StatusConflict)
 			return
 		}
 		// The time, so the number still rises after the server restarts.

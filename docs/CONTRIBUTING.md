@@ -21,17 +21,17 @@ Contributions are welcome. Everyone participating is expected to follow the
 This project is licensed under the [Apache License 2.0](../LICENSE). Its
 firmware (`firmware/`) is a fork of [tidbyt/hdk](https://github.com/tidbyt/hdk). By contributing, you
 agree that your contribution is licensed under the same terms (section 5 of
-the license). There is no separate contributor agreement to sign.
+the licence). There is no separate contributor agreement to sign.
 
-To meet the license's requirements:
+To meet the licence's requirements:
 
 - When you change an existing file that came from tidbyt/hdk (most of
   `firmware/`), add a line at the top saying so, in the file's comment style,
   e.g.
   `// Modified by ByteBoard contributors, 2026: <what changed>`.
-- Don't remove existing copyright, license or attribution notices, including
+- Don't remove existing copyright, licence or attribution notices, including
   those in third-party code under `lib/`.
-- Only add dependencies or copied code whose license is compatible with
+- Only add dependencies or copied code whose licence is compatible with
   Apache 2.0 (e.g. MIT, BSD, Apache 2.0). Not GPL.
 
 ## Secrets

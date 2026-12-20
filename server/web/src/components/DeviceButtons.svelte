@@ -147,14 +147,14 @@
         <input type="checkbox" role="switch" bind:checked={autoRotate}>
       </label>
       <label class="check dims" inert={autoRotate}>
-        <span class="stack" style="gap: 2px">Upside down<span class="hint" style="font-weight: 400">Locked this way while auto-rotate is off. The buttons swap, so the top one still skips.</span></span>
+        <span class="stack" style="gap: 2px">Upside down<span class="hint" style="font-weight: 400">Locked this way while auto-rotate is off. The buttons keep their jobs whichever way up the picture is.</span></span>
         <input type="checkbox" role="switch" bind:checked={flipped}>
       </label>
     </div>
 
     <div class="stack" style="gap: .5rem">
       <h3 class="group">Buttons</h3>
-      <span class="hint">The top button always skips to the next app and Reset restarts the matrix. The other one is yours: choose what a short press and a long press do.</span>
+      <span class="hint">Up always skips to the next app and Reset restarts the matrix. Down is yours: choose what a short press and a long press do.</span>
     </div>
 
     {#each PRESSES as [key, title] (key)}
@@ -194,7 +194,7 @@
             <input class="input" id="db-{key}-min" type="number" min="1" max="180" step="1" inputmode="numeric" bind:value={a.minutes}>
           </div>
         {:else if a.action === 'screen'}
-          <span class="hint">Any button turns it back on, and so does unplugging it. A scheduled brightness change won’t wake it.</span>
+          <span class="hint">Any button turns it back on, and so does restarting the matrix. A scheduled brightness change won’t wake it.</span>
         {:else if a.action === 'brightness' || a.action === 'night'}
           <span class="hint">Lasts until your schedule next changes the brightness. Your saved settings stay as they are.</span>
         {/if}
@@ -205,7 +205,7 @@
       <summary><span>Guest WiFi code</span><span class="acc-value">{hasCode ? 'Set' : 'Not set'}</span></summary>
       <div class="acc-body">
         <div class="notice" role="note">
-          <span><b>Anyone who can reach the matrix can see this.</b> One press shows the network name and password on the display for 30 seconds, so only set a code you’re happy to hand to visitors: a guest network, not your main WiFi password.</span>
+          <span><b>Anyone who can reach the matrix can see this.</b> One press lets anyone scan or read the WiFi details off the display for 30 seconds, so only set a code you’re happy to hand to visitors: a guest network, not your main WiFi password.</span>
         </div>
         <span class="hint">The code is sent straight to the matrix and kept only there. It isn’t saved on the server and can’t be read back here, only replaced or removed.{#if hasCode && !usesWifi} Neither press shows it, so saving will remove it from the matrix.{:else if !usesWifi} Choose “Show the guest WiFi code” for a press and save before sending one.{/if}</span>
         <div class="stack dims" style="gap: 1.15rem" inert={!!wifiBlocked || !!sending}>

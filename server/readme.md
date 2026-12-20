@@ -1,6 +1,6 @@
 # matrix-api
 
-Renders [pixlet](https://github.com/tidbyt/pixlet) apps (`.star` files) to WebP for an LED matrix,
+Renders [pixlet](https://github.com/tronbyt/pixlet) apps (`.star` files) to WebP for an LED matrix,
 cycling through every app under `star_modules/`. A `config.json` next to a `.star` file
 (an array, or object, of `{"id": ..., "value": ...}` entries) is passed to `pixlet render` as `id=value`.
 
@@ -44,7 +44,7 @@ Unpaired matrices continue to work via `/api/apps/execute` over plain HTTP.
 
 ### More than one board
 
-With two or more boards paired, a switcher appears beside the name in the dashboard's header: choose one board, or **All boards**. Skip, **Show on matrix now**, messages and reactions then go to that board alone, and the Overview shows what that board has on it. The message box has its own **Send to** choice as well. The choice is kept in the browser.
+With two or more boards paired, a switcher appears beside the name in the dashboard's header: choose one board, or **All boards**. Skip, **Show on matrix**, messages and reactions then go to that board alone, and the Overview shows what that board has on it. The message box has its own **Send to** choice as well. The choice is kept in the browser.
 
 All boards still share one rotation, so pause, playlists, schedules, brightness and quiet hours apply to every board whichever is chosen, and a board asking for its next app moves the rotation on for the others. To tell boards apart, **Identify** under Settings → Devices shows a board's name on its own panel for a few seconds.
 
@@ -56,7 +56,7 @@ Each paired matrix can be set, under Settings → Devices → Options, to **auto
 
 A paired matrix can be updated over the air. The server keeps one firmware image, in `DATA_DIR/firmware/`, which arrives in one of two ways:
 
-- **From GitHub, by itself.** About once a day the server looks at the releases of `verdantran/ByteBoard` (or `FIRMWARE_REPO`) for a newer firmware than it holds, checks the release's signature against ByteBoard's release key, and stores it. Settings → Devices has a switch for this and a **Check now** button. An image you uploaded that isn't a numbered release is never replaced this way.
+- **From GitHub, by itself.** About once a day the server looks at the releases of `verdantran/ByteBoard` (or `FIRMWARE_REPO`) for a newer firmware than it holds, checks the release's signature against ByteBoard's release key, and stores it. Settings → Devices → Firmware options has a switch for this and a **Check for updates now** button. An image you uploaded that isn't a numbered release is never replaced this way.
 - **By upload.** Under Settings → Devices, upload a `firmware.bin` from a firmware build (see the firmware readme). The server reads the version out of the image and checks it is ByteBoard firmware for the right chip.
 
 - A matrix running an older numbered release shows a prompt on its panel: a yellow corner with an up arrow. **Remind me tomorrow** hides it for 24 hours.
@@ -70,7 +70,7 @@ The first firmware that can do this has to be flashed over USB once.
 
 ### Reactions
 
-The **React** page (`/react`, signed in) is made for a phone: a grid of tiles, each of which flashes something up on one paired matrix for a few seconds. A reaction interrupts whatever is playing at once, and when its time is up the matrix goes back to what it was playing. If you have more than one matrix, the page lets you choose which one to send to and remembers the choice.
+The **React** page (`/react`, signed in) is made for a phone: a grid of tiles, each of which flashes something up on a paired matrix for a few seconds. A reaction interrupts whatever is playing at once, and when its time is up the matrix goes back to what it was playing. If you have more than one matrix, reactions go to the board chosen in the header (or all of them).
 
 There are six built-in animations to start with (thumbs up, clap, heart, laugh, party, fire), and any installed app can be a reaction too. **Edit** on the page adds, removes, relabels and reorders tiles, and sets how long each one shows (1 to 30 seconds). The built-in animations are drawn by `tools/gen_reactions.py` and stored already rendered in `builtin/reactions/`, so they appear without waiting for pixlet.
 
@@ -82,7 +82,7 @@ The matrix has two buttons next to its USB port. **Up** always skips to the next
 | --- | --- |
 | Turn the screen off or on | Blanks the panel until any button is pressed (or it's turned on from the dashboard, or power-cycled) |
 | Show the guest WiFi code | Shows a QR code guests scan to join, for 30 seconds (the name and password are spelt out if they're too long for a code) |
-| Start or cancel a timer | Counts down the minutes you set, then flashes |
+| Start or cancel a timer | Counts down the minutes you set, then pulses "TIME'S UP" |
 | Show the matrix's status | Its address, WiFi signal, server connection and firmware version |
 | Pause or resume | Holds the rotation on the current app |
 | Go back | Shows the app before the current one |
@@ -160,7 +160,7 @@ Device endpoints need a device token and HTTPS. Apps are named by `?id=`.
 | DELETE | `/api/brightness/override` | ✓ | Ends a brightness change made from a button |
 | POST | `/api/device/button?press=` | device | Reports a press (`up`, `short` or `long`); the server carries out the action and answers `{"icon", "title", "text", "level", "ms"}`, the card for the panel to show. `did=` marks a press the matrix handled itself |
 | GET | `/api/device/firmware` | device | The stored firmware image, with `X-Firmware-Version` and `X-Firmware-Sha256`; `404` if none |
-| GET | `/api/device/wifi-code` | device | Hands over a waiting guest WiFi code once: `{"id", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none |
+| GET | `/api/device/wifi-code` | device | Hands over a waiting guest WiFi code once: `{"id", "name", "ssid", "password"}` or `{"id", "clear": true}`; `204` if none |
 | GET | `/api/device/next` | device | Returns the next image (like `/api/apps/execute`), or a frame queued by skip, show, or message |
 | GET | `/api/sources/catalog?repo=&commit=` | ✓ | Manifest text and auto-categorised tags for every app at a commit. Built once per commit (~15 s for ~900 apps) and cached in `data/catalogs/`. |
 | DELETE | `/api/sources/saved?repo=` | ✓ | Removes a repository from the saved list (installed apps remain) |

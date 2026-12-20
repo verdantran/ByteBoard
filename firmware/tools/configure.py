@@ -279,7 +279,7 @@ def pair(server: str):
         print(f"Could not connect to {server}: {e}", file=sys.stderr)
         return None
     fp = fingerprint(der)
-    print(f"\nThe server at {server} presented a certificate with fingerprint")
+    print(f"\nThe server at {server} presented a certificate with fingerprint:")
     print(f"  {fp}")
     print("Check it matches the one in the dashboard (Settings -> Devices).")
     if input("Does it match? [y/N]: ").strip().lower() not in ("y", "yes"):
@@ -323,8 +323,8 @@ def send(ser: serial.Serial, args: argparse.Namespace, updates: dict) -> int:
 
         current = show(ser)
         if current.get("complete") != "yes":
-            print("Settings saved, but the WiFi network, or a server or URL, "
-                  "is still missing. Run this again to finish.")
+            print("Settings saved, but you still need to set a WiFi network "
+                  "and either a server or image URL. Run this again to finish.")
             return 1
         print(f"Mode: {current.get('mode', '?')}")
 

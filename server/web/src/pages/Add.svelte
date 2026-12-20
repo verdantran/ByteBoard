@@ -98,7 +98,7 @@
       if (!res.changed) toast(`${name} is already up to date`);
       else {
         const bad = res.results.filter((r) => !r.ok);
-        toast(`Updated to ${res.commit.slice(0, 7)}` + (bad.length ? ` · ${bad.length} failed and kept their previous version` : ''), { bad: bad.length > 0 });
+        toast(`Updated to ${res.commit.slice(0, 7)}` + (bad.length ? ` · ${bad.length} failed and kept ${bad.length === 1 ? 'its' : 'their'} previous version` : ''), { bad: bad.length > 0 });
       }
       await loadSources();
     } catch (e) {
@@ -240,7 +240,7 @@
         a.installed = r.ok;
       }
       const failed = res.results.length - ok;
-      toast(`Added ${ok} app${ok === 1 ? '' : 's'}` + (failed ? ` · ${failed} failed to render` : ''), { bad: failed > 0 && ok === 0 });
+      toast(ok ? `Added ${ok} app${ok === 1 ? '' : 's'}` + (failed ? ` · ${failed} failed to render` : '') : `${failed} app${failed === 1 ? '' : 's'} failed to render`, { bad: failed > 0 && ok === 0 });
       await loadSources();
     } catch (e) {
       toast(e.message, { bad: true, ms: 6000 });
@@ -438,7 +438,7 @@
       <li>A slow or broken app can <b>tie up the server</b> for up to 30 seconds.</li>
       <li>This applies to <b>every repository you browse</b>, so only turn it on if you trust them.</li>
     </ul>
-    <p class="hint">Saved in this browser only. You can turn it off anytime.</p>
+    <p class="hint">Saved in this browser only. You can turn it off at any time.</p>
     <div class="dialog-actions">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="btn ghost" value="cancel" autofocus>Keep off</button>

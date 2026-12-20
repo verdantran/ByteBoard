@@ -153,7 +153,7 @@
             {#if apps.length}No apps match.
               <button class="link" type="button" onclick={() => { query = ''; show = 'all'; }}>Show them all</button>
             {:else}No apps in your library yet.
-              {#if status.canInstall && auth.enabled}<a href="/add">Add apps</a>{:else}Place .star files in star_modules and click Rescan.{/if}
+              {#if status.canInstall && auth.enabled}<a href="/add">Add apps</a>{:else if auth.enabled}Place .star files in star_modules and click Rescan.{:else}Place .star files in star_modules and restart the server.{/if}
             {/if}
           </div>
         {/each}

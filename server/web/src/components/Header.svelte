@@ -64,7 +64,7 @@
   {#if severalBoards()}
     <div class="board-pick" bind:this={pick}>
       <button type="button" class="board-pill" aria-haspopup="true" aria-expanded={picking}
-        title="Choose which board skip, show and messages go to" onclick={() => { picking = !picking; }}>
+        title="Choose which board skip, show, messages and reactions go to" onclick={() => { picking = !picking; }}>
         <span class="dot-live" class:off={current && !current.online} class:all={!current} aria-hidden="true"></span>
         <span class="board-name">{current ? current.name : 'All boards'}</span>
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5"/></svg>
@@ -81,7 +81,7 @@
               <span class="board-row"><strong>{d.name}</strong><span>{d.online ? (d.showing ? 'Online · showing ' + d.showing.name : 'Online') : 'Offline'}</span></span>
             </button>
           {/each}
-          <span class="board-note">Skip, show now, messages and reactions go to the board you pick. Pause, playlists and brightness are shared by all boards.</span>
+          <span class="board-note">Skip, Show on matrix, messages and reactions go to the board you pick. Pause, playlists and brightness are shared by all boards.</span>
         </div>
       {/if}
     </div>

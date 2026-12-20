@@ -63,7 +63,7 @@
   });
 
   async function react(t) {
-    if (!devices.length) { toast('Pair a matrix in Settings first.', { bad: true }); return; }
+    if (!devices.length) { toast('Pair a matrix in Settings first', { bad: true }); return; }
     try {
       await api('/api/reactions/trigger', { method: 'POST', json: { tile: t.id, device: target?.id ?? '' } });
       live = { id: t.id, seconds: t.seconds };
@@ -135,7 +135,7 @@
     <div class="grid" class:editing>
       {#each shown as t, i (t.id || i)}
         <div class="tile" class:live={live?.id === t.id} style:--seconds={t.seconds + 's'}>
-          <button class="face" type="button" disabled={editing} aria-label={editing ? undefined : `Show ${title(t)} on the matrix for ${t.seconds} seconds`} onclick={() => react(t)}>
+          <button class="face" type="button" disabled={editing} aria-label={editing ? undefined : `Show ${title(t)} on ${target ? target.name : 'the matrix'} for ${t.seconds} second${t.seconds === 1 ? '' : 's'}`} onclick={() => react(t)}>
             <span class="panel">
               {#if t.kind === 'preset'}
                 <Matrix fps={20} image={art[t.preset] ?? null} />

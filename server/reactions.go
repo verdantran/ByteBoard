@@ -145,7 +145,7 @@ func (s *Server) handlePutReactions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(body.Tiles) > maxReactionTiles {
-		http.Error(w, "That's too many reactions for one page.", http.StatusBadRequest)
+		http.Error(w, "You can have up to 48 reactions on a page.", http.StatusBadRequest)
 		return
 	}
 	tiles := make([]ReactionTile, 0, len(body.Tiles)) // not nil: an empty page is the user's choice
@@ -259,8 +259,11 @@ func (s *Server) handleTriggerReaction(w http.ResponseWriter, r *http.Request) {
 	paired := len(s.devices)
 	s.mu.Unlock()
 	switch {
-	case err != nil || paired == 0:
-		http.Error(w, "Choose a matrix to send reactions to.", http.StatusNotFound)
+	case paired == 0:
+		http.Error(w, "Pair a matrix in Settings before sending reactions.", http.StatusNotFound)
+		return
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusNotFound)
 		return
 	case len(to) == 0 && device != "":
 		http.Error(w, "That matrix isn't connected right now.", http.StatusConflict)

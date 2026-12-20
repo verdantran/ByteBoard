@@ -70,8 +70,10 @@
   const nowName = $derived(!online ? 'Offline' : !status ? '…' : cur ? shown.name : status.inRotation ? 'Waiting' : 'No apps yet');
   // A line under the name only when there's something to explain; an app playing normally needs none.
   const nowNote = $derived(!online ? 'Can’t reach the server. This page will reconnect automatically.' : !status ? '' : cur
-    ? (shown.builtin ? 'Sent from the dashboard · normal rotation resumes next' : board && !board.online ? `${board.name} is offline. This is the last thing it fetched.` : '')
-    : status.inRotation ? 'Waiting for the matrix to fetch its first app.' : 'Use Add apps, or place .star files in star_modules.');
+    ? (shown.builtin ? 'Sent from the dashboard · normal rotation resumes next'
+      : board && !board.online ? (board.showing ? `${board.name} is offline. This is the last app it fetched.` : `${board.name} is offline.`) : '')
+    : status.inRotation ? 'Waiting for the matrix to fetch its first app.'
+    : status.canInstall && auth?.enabled ? 'Use Add apps, or place .star files in star_modules.' : 'Place .star files in star_modules.');
 
   const brightText = $derived.by(() => {
     const s = status?.schedule;
@@ -264,7 +266,7 @@
     <div class="glow" class:dimmable={!!status} data-ambient aria-hidden="true" style:opacity={status ? glowOpacity(status.schedule.brightness).toFixed(3) : null}></div>
     <div class="bezel morph">
       <Matrix class="glowing {status ? 'dimmable' : ''}" bind:matrix={hero} role="img"
-        aria-label={cur ? 'The matrix display, showing ' + cur.name : 'The matrix display'}
+        aria-label={cur && shown ? 'The matrix display, showing ' + shown.name : 'The matrix display'}
         style={status ? `--dim: ${dimFactor(status.schedule.brightness).toFixed(3)}` : null} />
     </div>
   </div>
@@ -289,7 +291,7 @@
     <div class="hero-side">
       {#if admin && status.canSaveConfig}
         <form class="message" autocomplete="off" bind:this={messageForm} onsubmit={send}>
-          <label for="message-text">Send a message to the matrix</label>
+          <label for="message-text">{severalBoards() ? 'Send a message' : 'Send a message to the matrix'}</label>
           <div class="pill-field">
             <input class="input" id="message-text" maxlength="200" placeholder="Dinner’s ready!" required
               bind:value={messageText} bind:this={messageInput} style:color={messageColour}>
@@ -356,7 +358,7 @@
           {#if allApps.length > ALL_SHOWN}
             <a class="pl-more" href="/library">+{allApps.length - ALL_SHOWN} more</a>
           {:else if !allApps.length}
-            <span class="muted">No apps yet. <a href="/add">Add some</a></span>
+            <span class="muted">No apps yet.{#if status.canInstall && auth?.enabled} <a href="/add">Add some</a>{/if}</span>
           {/if}
         </div>
       </article>

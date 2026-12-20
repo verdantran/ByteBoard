@@ -116,7 +116,7 @@
   async function setAutoInstall(change) {
     try {
       ({ firmware, releases, autoInstall } = await api('/api/firmware/auto-install', { method: 'PUT', json: change }));
-      if ('enabled' in change) toast(change.enabled ? `Updates will install themselves at ${autoInstall.time}` : 'Updates wait to be installed by you');
+      if ('enabled' in change) toast(change.enabled ? `Updates will install automatically at ${autoInstall.time}` : 'Automatic updates turned off');
       loadDevices();
     } catch (err) {
       toast(err.message, { bad: true });
@@ -155,7 +155,7 @@
   const untilText = (iso) => new Date(iso).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
   const deviceState = (d) => (!d.lastSeen ? 'Not connected yet'
-    : d.online ? (d.screenOff ? 'Online · screen off' : d.flipped ? 'Online · upside down' : d.inSync ? (d.update?.newer ? 'Online' : 'Online · up to date') : 'Online · updating')
+    : d.online ? (d.screenOff ? 'Online · screen off' : d.flipped ? 'Online · upside down' : d.inSync ? (d.update?.newer ? 'Online' : 'Online · up to date') : 'Online · syncing')
     : 'Offline · last seen ' + fmtAgo(d.lastSeen));
 
   async function wakeDevice(d) {
@@ -468,7 +468,7 @@
             <span class="muted" style="font-size: 13px">{deviceState(d)}</span>
             {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
             {#if d.update?.newer}
-              <span style="font-size: 13px">{updateText(d)}{#if d.update.autoAt && !installing[d.id]}<span class="muted" style="margin-left: .35em">· installs itself at {d.update.autoAt}</span>{/if}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
+              <span style="font-size: 13px">{updateText(d)}{#if d.update.autoAt && !installing[d.id]}<span class="muted" style="margin-left: .35em">· installs automatically at {d.update.autoAt}</span>{/if}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
             {/if}
           </span>
         </span>
@@ -505,7 +505,7 @@
       </summary>
       <div class="stack" style="gap: .9rem; padding-top: .9rem">
         <span class="muted" style="font-size: 13px">
-          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. A device on an older release shows a prompt; {autoInstall?.enabled ? `signed releases install themselves at ${autoInstall.time}, and anything else waits for you.` : 'nothing installs until you say so.'}
+          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. A device on an older release shows a prompt; {autoInstall?.enabled ? `signed releases install automatically at ${autoInstall.time}, and anything else waits for you.` : 'nothing installs until you say so.'}
           {:else}This server holds no firmware yet.{/if}
         </span>
         {#if releases?.error}<span style="font-size: 13px; color: var(--bad)">{releases.error}</span>{/if}
@@ -525,12 +525,12 @@
               <input class="input auto-time" type="time" required aria-label="Time for automatic updates" value={autoInstall.time}
                 onchange={(e) => { if (e.target.value) setAutoInstall({ time: e.target.value }); }}>
             </span>
-            <span class="faint" style="font-size: 12px; line-height: 1.5">Each matrix that is online then restarts into the update, which takes about a minute. Only signed releases install this way, and one that doesn't take isn't tried again by itself.{zone ? ` The time is in the server's zone (${zone}).` : ''}</span>
+            <span class="faint" style="font-size: 12px; line-height: 1.5">Any matrix that’s online at that time downloads the update and restarts, which takes about a minute. Only signed releases install automatically, and if an update fails it won’t be retried on its own.{zone ? ` Uses the server’s time zone (${zone}).` : ''}</span>
           </div>
         {/if}
         <span style="display: flex; gap: .5rem; flex-wrap: wrap">
           <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
-          <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Upload other firmware' : 'Upload firmware'}</span></button>
+          <button class="btn small" class:busy={uploading} type="button" disabled={uploading} onclick={() => firmwareFile.click()}><span class="label">{uploading ? 'Uploading…' : firmware ? 'Replace firmware' : 'Upload firmware'}</span></button>
           {#if firmware}<button class="btn small danger" type="button" onclick={removeFirmware}>Remove stored firmware</button>{/if}
           <!-- A device on a build that isn't a numbered release is never prompted, but can still be given the stored firmware. -->
           {#each (devices ?? []).filter((d) => d.update && !d.update.newer && !installing[d.id]) as d (d.id)}

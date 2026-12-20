@@ -138,7 +138,7 @@ func (s *Server) CheckFirmwareRelease(ctx context.Context) (string, error) {
 
 func (s *Server) fetchRelease(ctx context.Context) (stored, latest string, err error) {
 	if s.github == nil || s.store == nil {
-		return "", "", errors.New("Fetching releases needs a writable data folder (DATA_DIR).")
+		return "", "", errors.New("Fetching releases requires a writable data folder (DATA_DIR).")
 	}
 	owner, repo, err := ParseRepo(s.firmwareRepo)
 	if err != nil {
@@ -163,10 +163,10 @@ func (s *Server) fetchRelease(ctx context.Context) (stored, latest string, err e
 		return "", rel.Version, err
 	}
 	if !releaseSigned(img, sig) {
-		return "", rel.Version, fmt.Errorf("Release %s isn't signed with ByteBoard's release key, so it was left alone.", rel.Version)
+		return "", rel.Version, fmt.Errorf("Release %s isn't signed with ByteBoard's release key, so it was skipped.", rel.Version)
 	}
 	if v, err := inspectFirmware(img); err != nil || v != rel.Version {
-		return "", rel.Version, fmt.Errorf("Release %s holds a different image than its name says, so it was left alone.", rel.Version)
+		return "", rel.Version, fmt.Errorf("Release %s doesn't match its version number, so it was skipped.", rel.Version)
 	}
 	if _, err := s.storeFirmware(img, sig, "release"); err != nil {
 		return "", rel.Version, err
