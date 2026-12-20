@@ -108,6 +108,7 @@ func main() {
 	}
 
 	go srv.WatchReleases(ctx)
+	go srv.WatchAutoInstall(ctx)
 
 	// Apps that failed are tried again now and then (see retryDelay).
 	go func() {

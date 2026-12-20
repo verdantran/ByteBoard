@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/sha256"
 	"crypto/x509"
@@ -25,11 +26,14 @@ import (
 // The server keeps one firmware image, uploaded in the dashboard. A paired
 // device says which version it runs on every request; when the stored image
 // is a newer version, the device's events carry an "update" and it shows a
-// prompt in a corner of its panel. Nothing installs by itself: someone
-// presses Install in the dashboard, the device's "install" number rises,
-// and it downloads the image from /api/device/firmware, checks it against
-// the SHA-256 it was told, and restarts into it. The prompt can be put off
-// for a day at a time.
+// prompt in a corner of its panel. Unless automatic installs are on,
+// nothing installs by itself: someone presses Install in the dashboard, the
+// device's "install" number rises, and it downloads the image from
+// /api/device/firmware, checks it against the SHA-256 it was told, and
+// restarts into it. The prompt can be put off for a day at a time.
+//
+// With automatic installs on (off unless someone turns them on), the server
+// asks for the install itself at a set time of day: see autoInstallDue.
 //
 // Images also arrive by themselves from the project's releases on GitHub
 // (releases.go). Those are signed, and the signature goes to the device with
@@ -46,6 +50,11 @@ const (
 	firmwareMarker = "ByteBoard-firmware-version:"
 	// How long "remind me tomorrow" hides the prompt.
 	firmwareSnooze = 24 * time.Hour
+	// Automatic installs are asked for from their set time until this long
+	// after, so a server or device that was away at the minute still gets one.
+	autoInstallWindow  = time.Hour
+	autoInstallCheck   = 30 * time.Second
+	defaultAutoInstall = "03:00"
 
 	espImageMagic  = 0xE9
 	espChipESP32S3 = 9 // the chip the image was built for, at byte 12
@@ -73,6 +82,17 @@ type firmwareFile struct {
 	Snoozed map[string]time.Time `json:"snoozed,omitempty"`
 	// What is known of the releases on GitHub (releases.go).
 	Releases releaseState `json:"releases"`
+	// Installing updates at a set time, and which version each device has
+	// already downloaded (device ID -> version).
+	AutoInstall autoInstall       `json:"autoInstall"`
+	Tried       map[string]string `json:"tried,omitempty"`
+}
+
+// autoInstall is the setting for installing updates without being asked.
+type autoInstall struct {
+	Enabled bool `json:"enabled"`
+	// Time is when, as "HH:MM" in the server's time zone (TZ).
+	Time string `json:"time"`
 }
 
 // eventUpdate is the "update" a device is sent while the stored firmware is
@@ -98,6 +118,9 @@ type deviceUpdate struct {
 	// False when either version isn't a numbered release.
 	Newer        bool       `json:"newer"`
 	SnoozedUntil *time.Time `json:"snoozedUntil,omitempty"`
+	// AutoAt is the time of day ("HH:MM") this update will install itself,
+	// if it is going to.
+	AutoAt string `json:"autoAt,omitempty"`
 }
 
 // The public half of the key releases are signed with. The firmware carries
@@ -200,8 +223,15 @@ func (s *Server) loadFirmware() {
 	}
 	s.snoozed = f.Snoozed
 	s.releases = f.Releases
+	s.tried = f.Tried
+	if _, err := minutes(f.AutoInstall.Time); err == nil {
+		s.autoInstall = f.AutoInstall
+	}
 	if s.snoozed == nil {
 		s.snoozed = map[string]time.Time{}
+	}
+	if s.tried == nil {
+		s.tried = map[string]string{}
 	}
 	if f.Firmware == nil {
 		return
@@ -221,7 +251,65 @@ func (s *Server) loadFirmware() {
 
 // saveFirmwareLocked writes the details file. Caller holds s.mu.
 func (s *Server) saveFirmwareLocked() error {
-	return s.store.SaveFirmwareFile(firmwareFile{Firmware: s.firmware, Snoozed: s.snoozed, Releases: s.releases})
+	return s.store.SaveFirmwareFile(firmwareFile{Firmware: s.firmware, Snoozed: s.snoozed, Releases: s.releases,
+		AutoInstall: s.autoInstall, Tried: s.tried})
+}
+
+// autoInstallsLocked reports whether the stored firmware would install
+// itself on a device running version have. Only a signed image that is a
+// later release does, and only once: a device that downloaded this version
+// and still isn't running it (the image failed its checks, or the device went
+// back to the version it had) is left for someone to look at. Caller holds
+// s.mu.
+func (s *Server) autoInstallsLocked(id, have string) bool {
+	fw := s.firmware
+	return s.autoInstall.Enabled && fw != nil && fw.Signature != "" &&
+		versionNewer(fw.Version, have) && s.tried[id] != fw.Version
+}
+
+// autoInstallDue asks for the stored firmware to be installed on every
+// device it should install itself on, during the hour that starts at the set
+// time. It reports how many it asked. A device that is offline then is asked
+// on a later day.
+func (s *Server) autoInstallDue() int {
+	s.mu.Lock()
+	now := s.now()
+	at, err := minutes(s.autoInstall.Time)
+	since := (now.Hour()*60 + now.Minute() - at + 24*60) % (24 * 60)
+	if err != nil || !s.autoInstall.Enabled || s.firmware == nil || since >= int(autoInstallWindow/time.Minute) {
+		s.mu.Unlock()
+		return 0
+	}
+	asked := 0
+	for _, d := range s.devices {
+		st := s.deviceStatus[d.ID]
+		online := st.Waiting > 0 || now.Sub(st.LastSeen) < onlineWindow
+		if !online || !s.autoInstallsLocked(d.ID, st.Firmware) || s.install[d.ID].Version == s.firmware.Version {
+			continue
+		}
+		s.install[d.ID] = installAsk{At: max(s.install[d.ID].At+1, now.UnixMilli()), Version: s.firmware.Version}
+		slog.Info("firmware install requested", "device", d.ID, "version", s.firmware.Version, "by", "the automatic update")
+		asked++
+	}
+	s.mu.Unlock()
+	if asked > 0 {
+		s.bumpDevices()
+	}
+	return asked
+}
+
+// WatchAutoInstall runs the automatic installs until ctx ends.
+func (s *Server) WatchAutoInstall(ctx context.Context) {
+	t := time.NewTicker(autoInstallCheck)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.autoInstallDue()
+		}
+	}
 }
 
 // eventUpdateLocked is the update to tell a device about, or nil. Caller
@@ -264,6 +352,9 @@ func (s *Server) deviceUpdateLocked(id string) *deviceUpdate {
 		return nil
 	}
 	u := &deviceUpdate{Version: fw.Version, Newer: versionNewer(fw.Version, have)}
+	if s.autoInstallsLocked(id, have) {
+		u.AutoAt = s.autoInstall.Time
+	}
 	if until, ok := s.snoozed[id]; ok && s.now().Before(until) {
 		u.SnoozedUntil = &until
 	}
@@ -274,9 +365,48 @@ func (s *Server) deviceUpdateLocked(id string) *deviceUpdate {
 
 func (s *Server) handleGetFirmware(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	fw, rel := s.firmware, s.releases
+	fw, rel, auto := s.firmware, s.releases, s.autoInstall
 	s.mu.Unlock()
-	writeJSON(w, map[string]any{"firmware": fw, "releases": s.releaseView(rel)})
+	writeJSON(w, map[string]any{"firmware": fw, "releases": s.releaseView(rel), "autoInstall": auto})
+}
+
+// handlePutAutoInstall turns automatic installs on or off, or sets their time.
+func (s *Server) handlePutAutoInstall(w http.ResponseWriter, r *http.Request) {
+	if s.store == nil {
+		http.Error(w, "Firmware updates require a writable data folder (DATA_DIR).", http.StatusServiceUnavailable)
+		return
+	}
+	var body struct {
+		Enabled *bool   `json:"enabled"`
+		Time    *string `json:"time"`
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<10)
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil && body.Time == nil {
+		http.Error(w, `Expected {"enabled": true or false, "time": "HH:MM"}.`, http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	old := s.autoInstall
+	if body.Enabled != nil {
+		s.autoInstall.Enabled = *body.Enabled
+	}
+	if body.Time != nil {
+		if _, err := minutes(*body.Time); err != nil {
+			s.mu.Unlock()
+			http.Error(w, "Automatic update time: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		s.autoInstall.Time = *body.Time
+	}
+	if err := s.saveFirmwareLocked(); err != nil {
+		s.autoInstall = old
+		s.mu.Unlock()
+		slog.Error("saving firmware details", "err", err)
+		http.Error(w, "Couldn't save that.", http.StatusInternalServerError)
+		return
+	}
+	s.mu.Unlock()
+	s.handleGetFirmware(w, r)
 }
 
 // handlePutFirmware stores an uploaded image (the request body) as the
@@ -338,6 +468,7 @@ func (s *Server) storeFirmware(img, sig []byte, source string) (*Firmware, error
 	s.firmware = fw
 	if old == nil || old.Version != fw.Version {
 		s.snoozed = map[string]time.Time{} // a new version is worth saying again
+		s.tried = map[string]string{}
 	}
 	if err := s.saveFirmwareLocked(); err != nil {
 		s.firmware = old
@@ -360,6 +491,7 @@ func (s *Server) handleDeleteFirmware(w http.ResponseWriter, r *http.Request) {
 	old := s.firmware
 	s.firmware = nil
 	s.snoozed = map[string]time.Time{}
+	s.tried = map[string]string{}
 	if err := s.saveFirmwareLocked(); err != nil {
 		s.firmware = old
 		s.mu.Unlock()
@@ -445,6 +577,14 @@ func (s *Server) handleDeviceUpdate(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeviceFirmware(w http.ResponseWriter, r *http.Request, d Device) {
 	s.mu.Lock()
 	fw, img := s.firmware, s.firmwareImage
+	// Remembered, so this version is not sent to this device by itself again
+	// if it doesn't take.
+	if fw != nil && s.tried[d.ID] != fw.Version {
+		s.tried[d.ID] = fw.Version
+		if err := s.saveFirmwareLocked(); err != nil {
+			slog.Warn("saving firmware details", "err", err)
+		}
+	}
 	s.mu.Unlock()
 	if fw == nil {
 		http.Error(w, "No firmware is stored.", http.StatusNotFound)

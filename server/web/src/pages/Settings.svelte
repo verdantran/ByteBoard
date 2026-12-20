@@ -37,6 +37,7 @@
   let firmwareFile = $state();
   let releases = $state(null);      // what the server knows of releases on GitHub
   let checking = $state(false);
+  let autoInstall = $state(null);   // installing updates at a set time: { enabled, time }
 
   const label = (pct) => (pct === 0 ? 'Off' : pct + '%');
   const dirty = $derived(!!v && JSON.stringify(v) !== JSON.stringify(saved));
@@ -64,7 +65,7 @@
       try { tls = await api('/api/device/tls'); } catch (e) { tls = { error: e.message }; }
     }
     try { devices = await api('/api/devices'); } catch { /* keep the last list */ }
-    try { ({ firmware, releases } = await api('/api/firmware')); } catch { /* keep the last */ }
+    try { ({ firmware, releases, autoInstall } = await api('/api/firmware')); } catch { /* keep the last */ }
   }
 
   // --- firmware updates
@@ -89,7 +90,7 @@
     checking = true;
     try {
       const before = firmware?.version;
-      ({ firmware, releases } = await api('/api/firmware/check', { method: 'POST' }));
+      ({ firmware, releases, autoInstall } = await api('/api/firmware/check', { method: 'POST' }));
       const behind = (await api('/api/devices')).filter((d) => d.update?.newer).length;
       toast(behind ? `Firmware ${firmware.version} is available for ${behind} device${behind === 1 ? '' : 's'}`
         : firmware && firmware.version !== before ? `Fetched firmware ${firmware.version}; every device is up to date`
@@ -105,9 +106,21 @@
 
   async function setAutoReleases(on) {
     try {
-      ({ firmware, releases } = await api('/api/firmware/releases', { method: 'PUT', json: { auto: on } }));
+      ({ firmware, releases, autoInstall } = await api('/api/firmware/releases', { method: 'PUT', json: { auto: on } }));
     } catch (err) {
       toast(err.message, { bad: true });
+    }
+  }
+
+  // Automatic installs: change is { enabled } or { time }.
+  async function setAutoInstall(change) {
+    try {
+      ({ firmware, releases, autoInstall } = await api('/api/firmware/auto-install', { method: 'PUT', json: change }));
+      if ('enabled' in change) toast(change.enabled ? `Updates will install themselves at ${autoInstall.time}` : 'Updates wait to be installed by you');
+      loadDevices();
+    } catch (err) {
+      toast(err.message, { bad: true });
+      loadDevices();
     }
   }
 
@@ -445,7 +458,7 @@
             <span class="muted" style="font-size: 13px">{deviceState(d)}</span>
             {#if deviceMeta(d)}<span class="faint mono" style="font-size: 12px; overflow-wrap: anywhere">{deviceMeta(d)}</span>{/if}
             {#if d.update?.newer}
-              <span style="font-size: 13px">{updateText(d)}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
+              <span style="font-size: 13px">{updateText(d)}{#if d.update.autoAt && !installing[d.id]}<span class="muted" style="margin-left: .35em">· installs itself at {d.update.autoAt}</span>{/if}{#if d.update.snoozedUntil && !installing[d.id]}<span class="muted" style="margin-left: .35em">· prompt hidden until {untilText(d.update.snoozedUntil)}</span>{/if}</span>
             {/if}
           </span>
         </span>
@@ -481,7 +494,7 @@
       </summary>
       <div class="stack" style="gap: .9rem; padding-top: .9rem">
         <span class="muted" style="font-size: 13px">
-          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. A device on an older release shows a prompt; nothing installs until you say so.
+          {#if firmware}This server holds firmware <span class="mono">{firmware.version}</span> ({firmware.source === 'release' ? 'a signed release' : firmware.signature ? 'uploaded, signed' : 'uploaded, not signed'}), added {fmtAgo(firmware.addedAt)}. A device on an older release shows a prompt; {autoInstall?.enabled ? `signed releases install themselves at ${autoInstall.time}, and anything else waits for you.` : 'nothing installs until you say so.'}
           {:else}This server holds no firmware yet.{/if}
         </span>
         {#if releases?.error}<span style="font-size: 13px; color: var(--bad)">{releases.error}</span>{/if}
@@ -490,6 +503,19 @@
             <input type="checkbox" checked={releases.auto} onchange={(e) => setAutoReleases(e.target.checked)}>
             <span>Fetch new releases from <span class="mono">{releases.repo}</span> once a day{#if releases.checkedAt}<span class="faint" style="margin-left: .35em">· checked {fmtAgo(releases.checkedAt)}{releases.latest ? `, latest is ${releases.latest}` : ''}</span>{/if}</span>
           </label>
+        {/if}
+        {#if autoInstall}
+          <div class="stack" style="gap: .35rem">
+            <span class="muted" style="font-size: 13px; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap">
+              <label style="display: flex; align-items: center; gap: .5rem">
+                <input type="checkbox" checked={autoInstall.enabled} onchange={(e) => setAutoInstall({ enabled: e.target.checked })}>
+                <span>Install new releases automatically at</span>
+              </label>
+              <input class="input auto-time" type="time" required aria-label="Time for automatic updates" value={autoInstall.time}
+                onchange={(e) => { if (e.target.value) setAutoInstall({ time: e.target.value }); }}>
+            </span>
+            <span class="faint" style="font-size: 12px; line-height: 1.5">Each matrix that is online then restarts into the update, which takes about a minute. Only signed releases install this way, and one that doesn't take isn't tried again by itself.{zone ? ` The time is in the server's zone (${zone}).` : ''}</span>
+          </div>
         {/if}
         <span style="display: flex; gap: .5rem; flex-wrap: wrap">
           <input type="file" accept=".bin,application/octet-stream" hidden bind:this={firmwareFile} onchange={uploadFirmware}>
