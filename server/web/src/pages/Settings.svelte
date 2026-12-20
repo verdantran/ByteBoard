@@ -168,6 +168,16 @@
     }
   }
 
+  // Show a board's name on its own panel, to tell which is which.
+  async function identifyDevice(d) {
+    try {
+      await api(`/api/devices/${encodeURIComponent(d.id)}/identify`, { method: 'POST' });
+      toast(`${d.name} is showing its name`);
+    } catch (err) {
+      toast(err.message, { bad: true });
+    }
+  }
+
   // Back to what the schedule says, after a button changed the brightness.
   async function clearOverride() {
     try {
@@ -472,6 +482,7 @@
             {/if}
           {/if}
           {#if d.online && d.screenOff}<button class="btn small" type="button" onclick={() => wakeDevice(d)}>Turn screen on</button>{/if}
+          <button class="btn small" type="button" disabled={!d.online} title="Show this board’s name on its panel for a few seconds" onclick={() => identifyDevice(d)}>Identify</button>
           <button class="btn small" type="button" onclick={() => buttonsDlg.open(d)}>Options</button>
           <button class="btn small danger" type="button" onclick={() => removeDevice(d)}>Remove</button>
         </span>

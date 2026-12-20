@@ -52,6 +52,10 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `tls.go`: the server's self-signed certificate, created once in `DATA_DIR/tls/`. Devices pin it, so never
   regenerate or rotate it automatically.
 - `devices.go`: paired devices (token hashes in `devices.json`), the `/api/device/events` long-poll and `/api/device/next`.
+- `boards.go`: which board something is for. Skip, "show now", messages and reactions take a `device` (one paired
+  board's ID; empty or `all` for every board). A frame for one board waits in `deviceQueued` and reaches it as a
+  change in its own `advance`; `queueLocked` and `fetchNow` are the only way to hand a frame over. The rotation,
+  pause, playlists and brightness are still one for all boards. Also Identify (a board shows its own name).
 - `reactions.go`: the `/react` page's tiles (`reactions.json`) and showing one on a single device. The built-in
   animations in `builtin/reactions/*.webp` are generated: change `tools/gen_reactions.py`, run it (it needs pixlet)
   and commit the WebP files. A reaction reaches its device as a change in the `advance` it is sent, which is why

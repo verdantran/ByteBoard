@@ -69,7 +69,8 @@ type Server struct {
 	state           DeviceState   // last published
 	stateChanged    chan struct{} // closed and replaced on every change
 	advance         int64
-	queued          *Frame // rendered by skip/show, for the device's next fetch
+	queued          *Frame            // rendered by skip/show for every board; see boards.go
+	deviceQueued    map[string]*Frame // device ID -> the frame for its next fetch
 	deviceAllowHTTP bool
 	tls             *TLSInfo // nil: HTTPS is off
 
@@ -155,6 +156,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		pendingWifi:   map[string]*pendingWifi{},
 		reacting:      map[string]*activeReaction{},
 		deviceAdvance: map[string]int64{},
+		deviceQueued:  map[string]*Frame{},
 		snoozed:       map[string]time.Time{},
 		install:       map[string]installAsk{},
 		autoInstall:   autoInstall{Time: defaultAutoInstall},
@@ -522,8 +524,9 @@ func (s *Server) setCurrent(m Module, img []byte, took time.Duration) {
 }
 
 // Show renders one app now and makes it the current frame; the rotation
-// carries on from the app after it.
-func (s *Server) Show(ctx context.Context, id string) (Module, error) {
+// carries on from the app after it. For one board (device isn't ""), the app
+// is only handed to that board: the rotation and the others are left alone.
+func (s *Server) Show(ctx context.Context, id, device string) (Module, error) {
 	s.renderMu.Lock()
 	defer s.renderMu.Unlock()
 
@@ -545,9 +548,13 @@ func (s *Server) Show(ctx context.Context, id string) (Module, error) {
 		s.failLocked(idx, m, err)
 		return Module{}, err
 	}
+	if device != "" {
+		s.queueLocked(&Frame{Module: m, Image: img, At: s.now(), Took: took}, device)
+		return m, nil
+	}
 	s.playedLocked(idx, m.ID)
 	s.setCurrent(m, img, took)
-	s.queued = s.current
+	s.queueLocked(s.current, "")
 	return m, nil
 }
 
@@ -664,6 +671,7 @@ func (s *Server) Routes(auth *Auth) http.Handler {
 	mux.HandleFunc("PUT /api/devices/{id}/buttons", auth.Require(s.handlePutButtons))
 	mux.HandleFunc("PUT /api/devices/{id}/orientation", auth.Require(s.handlePutOrientation))
 	mux.HandleFunc("POST /api/devices/{id}/wake", auth.Require(s.handleWake))
+	mux.HandleFunc("POST /api/devices/{id}/identify", auth.Require(s.handleIdentify))
 	mux.HandleFunc("PUT /api/devices/{id}/wifi-code", auth.Require(s.handlePutWifiCode))
 	mux.HandleFunc("DELETE /api/devices/{id}/wifi-code", auth.Require(s.handleDeleteWifiCode))
 	mux.HandleFunc("PUT /api/playback", auth.Require(s.handlePlayback))
