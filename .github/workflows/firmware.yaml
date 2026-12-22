@@ -21,6 +21,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The display and download code, run hard under a memory checker.
+      - name: Stress test
+        run: test/host/run.sh 20
+
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

@@ -33,6 +33,12 @@ While we had pixlet in mind, you can point this firmware at any URL that hosts
 a 64×32 WebP image.
 
 ## Getting Started
+Test the display and download code on a computer, with no board (needs a C
+compiler; the memory checker stops it at the first mistake):
+```
+test/host/run.sh
+```
+
 Flash the firmware (no WiFi details needed; the firmware contains no secrets):
 ```
 pio run --environment adafruit_matrixportal_esp32s3 --target upload --upload-port /dev/ttyACM0
@@ -178,8 +184,10 @@ upload a `firmware.bin` in the dashboard under Settings → Devices.
   server gave and its signature, and restarts. The buttons do nothing meanwhile.
 - A power cut during the download does no harm: the running firmware is not
   touched until the new image is complete and checked.
-- After the restart the new firmware is on trial. If it doesn't hear from the
-  server within five minutes, the board restarts into the version before.
+- After the restart the new firmware is on trial for 15 minutes. If it doesn't
+  hear from the server within five, or crashes, the board goes back to the
+  version before. So does turning it off or pressing RESET in that time; the
+  update can then be installed again.
 
 The first firmware with this has to be flashed over USB, because going back
 after a bad update needs a bootloader built for it, and the bootloader is not

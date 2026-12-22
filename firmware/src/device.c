@@ -424,7 +424,8 @@ static int fetch_next(bool now) {
                heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
                heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
                heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
-      gfx_update_ex(resp.body, resp.len, now);
+      gfx_give(resp.body, resp.len, now);
+      resp.body = NULL;  // the graphics task's now
       break;
     case 204:
       accepted();

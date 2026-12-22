@@ -11,6 +11,7 @@
 // Modified by ByteBoard contributors, 2026: images are held in external memory, leaving internal memory for TLS
 // Modified by ByteBoard contributors, 2026: no frame is held longer than GFX_FRAME_MAX_MS, whatever the image says
 // Modified by ByteBoard contributors, 2026: a prompt in the corner when a firmware update is waiting
+// Modified by ByteBoard contributors, 2026: images are handed over, not copied, and let go once off the panel, so long clips fit
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -25,6 +26,7 @@
 #include "display.h"
 #include "effects.h"
 #include "gfx.h"
+#include "image.h"
 
 static const char *TAG = "gfx";
 
@@ -55,8 +57,10 @@ static const char *TAG = "gfx";
 struct gfx_state {
   TaskHandle_t task;
   SemaphoreHandle_t mutex;
-  void *buf;  // latest image received; NULL until the first one
-  size_t len;
+  // The image waiting to go on, or NULL.
+  struct image *waiting;
+  // The one the graphics task is playing, or NULL.
+  struct image *playing;
   // Bumped whenever a different image arrives. Read without the mutex while
   // playing, to notice a new image, so it must be volatile.
   volatile int counter;
@@ -130,7 +134,7 @@ static void *image_alloc(size_t len) {
 // it stops; the transition steps it, then lets it go.
 static struct {
   WebPAnimDecoder *dec;  // NULL: nothing kept
-  const void *buf;       // the data it reads, which must outlive it
+  struct image *img;     // what it reads, held until the decoder is gone
   int count, cw, ch;
   int frame;             // the next frame to decode
   int last_ts;           // timestamp of the frame before that
@@ -400,41 +404,35 @@ static void set_playing(int counter, int loops, TickType_t started) {
   portEXIT_CRITICAL(&s_play_lock);
 }
 
-int gfx_update_now(const void *webp, size_t len) {
-  return gfx_update_ex(webp, len, true);
-}
-
-int gfx_update(const void *webp, size_t len) {
-  return gfx_update_ex(webp, len, false);
-}
-
-int gfx_update_ex(const void *webp, size_t len, bool immediate) {
+int gfx_give(void *webp, size_t len, bool immediate) {
+  if (webp == NULL || len == 0) {
+    free(webp);
+    return 1;
+  }
   if (pdTRUE != xSemaphoreTake(_state->mutex, portMAX_DELAY)) {
     ESP_LOGE(TAG, "Could not take gfx mutex");
+    free(webp);
     return 1;
   }
 
   // The same image is usually fetched again and again; ignore it so the
   // animation isn't restarted (or transitioned to itself).
-  if (_state->buf != NULL && len == _state->len &&
-      memcmp(_state->buf, webp, len) == 0) {
+  if (image_equals(_state->waiting != NULL ? _state->waiting : _state->playing, webp, len)) {
     xSemaphoreGive(_state->mutex);
+    free(webp);
     return 0;
   }
 
-  // Allocate before freeing so a failed allocation keeps the current image.
-  if (_state->buf == NULL || len > _state->len) {
-    void *buf = image_alloc(len);
-    if (buf == NULL) {
-      ESP_LOGE(TAG, "Could not allocate gfx buffer (%d bytes)", len);
-      xSemaphoreGive(_state->mutex);
-      return 1;
-    }
-    free(_state->buf);
-    _state->buf = buf;
+  // Kept as it is: a long clip is a large part of the memory there is, and
+  // there is no room for copies of it.
+  struct image *img = image_new(webp, len);
+  if (img == NULL) {
+    ESP_LOGE(TAG, "No memory for the image; keeping the one on the panel");
+    xSemaphoreGive(_state->mutex);
+    return 1;
   }
-  memcpy(_state->buf, webp, len);
-  _state->len = len;
+  image_release(&_state->waiting);  // one that never got its turn
+  _state->waiting = img;
   _state->immediate = immediate;
   _state->counter++;
   ESP_LOGI(TAG, "New image (%d bytes)%s", len, immediate ? ", showing now" : "");
@@ -511,16 +509,16 @@ static void to_panel(const uint8_t *rgba, int cw, int ch, uint8_t *out) {
 static void out_drop(void) {
   if (s_out.dec != NULL) WebPAnimDecoderDelete(s_out.dec);
   s_out.dec = NULL;
-  s_out.buf = NULL;
+  image_release(&s_out.img);  // after its decoder, which reads it
 }
 
 // Keeps a decoder that has stopped playing, for the next transition. frame
 // is the next one it would decode, due at the given tick.
-static void out_keep(WebPAnimDecoder *dec, const void *buf, const WebPAnimInfo *info,
+static void out_keep(WebPAnimDecoder *dec, struct image *img, const WebPAnimInfo *info,
                      int frame, int last_ts, TickType_t due) {
   out_drop();
   s_out.dec = dec;
-  s_out.buf = buf;
+  s_out.img = image_hold(img);
   s_out.count = (int)info->frame_count;
   s_out.cw = (int)info->canvas_width;
   s_out.ch = (int)info->canvas_height;
@@ -635,15 +633,15 @@ static bool may_switch(const struct playback *pb) {
 
 // Plays one loop of the image. Returns 1 if the loop completed, 0 if it was
 // cut short for a newer image, -1 on error.
-static int play_webp(const uint8_t *buf, size_t len,
+static int play_webp(struct image *img,
                      const struct playback *pb, bool transition) {
   // The image that was playing is only kept for a transition.
   if (!transition) out_drop();
 
   WebPData webpData;
   WebPDataInit(&webpData);
-  webpData.bytes = buf;
-  webpData.size = len;
+  webpData.bytes = image_data(img);
+  webpData.size = image_len(img);
 
   WebPAnimDecoderOptions decoderOptions;
   WebPAnimDecoderOptionsInit(&decoderOptions);
@@ -686,7 +684,7 @@ static int play_webp(const uint8_t *buf, size_t len,
         WebPAnimDecoderDelete(decoder);
       } else {
         // Carries on from here while whatever is next arrives.
-        out_keep(decoder, buf, &animation, j, lastTimestamp, frameTick + pdMS_TO_TICKS(delay));
+        out_keep(decoder, img, &animation, j, lastTimestamp, frameTick + pdMS_TO_TICKS(delay));
       }
       return 0;
     }
@@ -738,7 +736,7 @@ static int play_webp(const uint8_t *buf, size_t len,
   // Kept at its start, in case the next thing arrives through a transition.
   if (animation.frame_count > 1) {
     WebPAnimDecoderReset(decoder);
-    out_keep(decoder, buf, &animation, 0, 0, xTaskGetTickCount());
+    out_keep(decoder, img, &animation, 0, 0, xTaskGetTickCount());
   } else {
     WebPAnimDecoderDelete(decoder);
   }
@@ -746,13 +744,9 @@ static int play_webp(const uint8_t *buf, size_t len,
 }
 
 static void gfx_loop(void *arg) {
-  void *webp = NULL;
-  size_t len = 0;
-  size_t capacity = 0;
-  // The image before this one stays in its own buffer, so it can keep
-  // playing through the transition to the new one.
-  void *prev = NULL;
-  size_t prev_capacity = 0;
+  // The image on the panel. The one before it is held by s_out alone, for as
+  // long as it plays through the transition.
+  struct image *cur = NULL;
   struct playback pb = {.counter = 0, .loops = 0, .started = 0};
   bool transition = false;
 
@@ -763,51 +757,27 @@ static void gfx_loop(void *arg) {
 
   for (;;) {
     // We're between loops here, so a newer image (if any) may take over.
-    if (_state->counter != pb.counter && !(webp == NULL && lock_holds_splash())) {
+    if (_state->counter != pb.counter && !(cur == NULL && lock_holds_splash())) {
       if (pdTRUE != xSemaphoreTake(_state->mutex, portMAX_DELAY)) {
         ESP_LOGE(TAG, "Could not take gfx mutex");
         vTaskDelay(pdMS_TO_TICKS(GFX_ERROR_BACKOFF_MS));
         continue;
       }
-      bool ok = true;
-      // The new image goes in the spare buffer, which nothing may be
-      // reading any more.
-      if (s_out.buf != NULL && s_out.buf == prev) out_drop();
-      if (_state->len > prev_capacity) {
-        void *buf = image_alloc(_state->len);
-        if (buf == NULL) {
-          ESP_LOGE(TAG, "Could not allocate local gfx buffer (%d bytes)",
-                   _state->len);
-          ok = false;  // keep what we have; retry next time round
-        } else {
-          free(prev);
-          prev = buf;
-          prev_capacity = _state->len;
-        }
+      image_release(&cur);
+      cur = _state->waiting;
+      _state->waiting = NULL;
+      image_release(&_state->playing);
+      _state->playing = image_hold(cur);
+      if (pb.counter != 0 || pb.loops > 0) {
+        ESP_LOGI(TAG, "Switching image after %d loop(s)", pb.loops);
       }
-      if (ok) {
-        memcpy(prev, _state->buf, _state->len);
-        void *was = webp;
-        size_t was_capacity = capacity;
-        webp = prev;
-        capacity = prev_capacity;
-        prev = was;
-        prev_capacity = was_capacity;
-        len = _state->len;
-        if (pb.counter != 0 || pb.loops > 0) {
-          ESP_LOGI(TAG, "Switching image after %d loop(s)", pb.loops);
-        }
-        pb.counter = _state->counter;
-        pb.loops = 0;
-        pb.started = xTaskGetTickCount();
-        _state->immediate = false;
-        set_playing(pb.counter, pb.loops, pb.started);
-        transition = true;
-      }
+      pb.counter = _state->counter;
+      pb.loops = 0;
+      pb.started = xTaskGetTickCount();
+      _state->immediate = false;
+      set_playing(pb.counter, pb.loops, pb.started);
+      transition = true;
       xSemaphoreGive(_state->mutex);
-      if (!ok && webp == NULL) {
-        vTaskDelay(pdMS_TO_TICKS(GFX_ERROR_BACKOFF_MS));
-      }
     }
 
     if (s_demo_pending) {
@@ -828,7 +798,7 @@ static void gfx_loop(void *arg) {
     }
 
     // Nothing received yet: show the splash, one frame per pass.
-    if (webp == NULL) {
+    if (cur == NULL) {
       TickType_t now = xTaskGetTickCount();
       uint32_t ms = (now - splashStart) * portTICK_PERIOD_MS;
       display_show_for(GFX_SEEN_MS);
@@ -849,7 +819,7 @@ static void gfx_loop(void *arg) {
       continue;
     }
 
-    int r = play_webp(webp, len, &pb, transition);
+    int r = play_webp(cur, &pb, transition);
     transition = false;
     if (r == 1) {
       pb.loops++;

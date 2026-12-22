@@ -36,6 +36,7 @@ enum stage { IDLE, DOWNLOADING, RESTARTING, FAILED };
 static volatile enum stage s_stage = IDLE;
 static volatile int s_percent;
 static volatile bool s_on_trial;
+static volatile bool s_heard;  // on trial, and the server has answered
 static char s_version[24];
 static char s_why[CARD_TEXT_MAX + 1];
 
@@ -52,7 +53,7 @@ bool verifyRollbackLater(void) { return true; }
 // --- the trial after an update
 
 static void trial_over(TimerHandle_t t) {
-  if (!s_on_trial) return;
+  if (!s_on_trial || s_heard) return;
   ESP_LOGE(TAG, "No word from the server in %d s: going back to the previous firmware",
            OTA_TRIAL_MS / 1000);
   esp_ota_mark_app_invalid_rollback_and_reboot();
@@ -65,8 +66,8 @@ void ota_boot_check(void) {
   ESP_LOGI(TAG, "Running from %s", running->label);
   if (state != ESP_OTA_IMG_PENDING_VERIFY) return;
 
-  ESP_LOGW(TAG, "First start of updated firmware %s: on trial until the server answers",
-           BYTEBOARD_VERSION);
+  ESP_LOGW(TAG, "First start of updated firmware %s: on trial for %d min",
+           BYTEBOARD_VERSION, OTA_PROVE_MS / 60000);
   s_on_trial = true;
   TimerHandle_t t = xTimerCreate("ota_trial", pdMS_TO_TICKS(OTA_TRIAL_MS), pdFALSE, NULL, trial_over);
   if (t == NULL || xTimerStart(t, 0) != pdPASS) {
@@ -81,16 +82,26 @@ static void draw_updated(uint8_t *rgb, uint32_t ms) {
   card_draw(rgb, &c, ms, RESULT_MS, 0, 1);
 }
 
-void ota_confirm(void) {
-  if (!s_on_trial) return;
+// Ends the trial: this firmware stays.
+static void keep(void) {
   s_on_trial = false;
   if (esp_ota_mark_app_valid_cancel_rollback() != ESP_OK) {
     ESP_LOGE(TAG, "Could not mark this firmware as good");
     return;
   }
-  ESP_LOGI(TAG, "The server answered: firmware %s is kept", BYTEBOARD_VERSION);
-  display_light_for(RESULT_MS);  // seen even on a panel that is off or at 0%
-  gfx_overlay_show_fx(draw_updated, RESULT_MS);
+  ESP_LOGI(TAG, "Firmware %s is kept", BYTEBOARD_VERSION);
+}
+
+void ota_confirm(void) {
+  if (!s_on_trial) return;
+  if (!s_heard) {
+    s_heard = true;
+    ESP_LOGI(TAG, "The server answered; still on trial in case of a crash");
+    display_light_for(RESULT_MS);  // seen even on a panel that is off or at 0%
+    gfx_overlay_show_fx(draw_updated, RESULT_MS);
+  }
+  // Ticks count from the start of the firmware.
+  if (xTaskGetTickCount() >= pdMS_TO_TICKS(OTA_PROVE_MS)) keep();
 }
 
 // --- installing
@@ -283,6 +294,9 @@ void ota_start(const struct device_config *cfg, const char *version, int size,
   }
   snprintf(s_job.sig, sizeof(s_job.sig), "%s", sig != NULL ? sig : "");
   snprintf(s_version, sizeof(s_version), "%s", version);
+  // An image can't be written while the running one is on trial. This one has
+  // reached the server, and someone wants it replaced: that is good enough.
+  if (s_on_trial) keep();
   s_percent = 0;
   s_stage = DOWNLOADING;
   if (xTaskCreatePinnedToCore(ota_task, "ota", TASK_STACK, NULL, TASK_PRIO, NULL,

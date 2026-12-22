@@ -5,6 +5,7 @@
 // Modified by ByteBoard contributors, 2026: POST requests; screen and WiFi-code status headers; time since the server last answered
 // Modified by ByteBoard contributors, 2026: report which way up the picture is
 // Modified by ByteBoard contributors, 2026: log free memory and the WiFi signal when the server can't be reached
+// Modified by ByteBoard contributors, 2026: response buffers in external memory, sized once from Content-Length; a response that would leave the board short of memory is refused
 
 #include <esp_crt_bundle.h>
 #include <esp_heap_caps.h>
@@ -97,6 +98,45 @@ struct remote_state {
 #define MAX(a, b) (((a) > (b)) ? (a) : (b))
 #define MIN(a, b) (((a) < (b)) ? (a) : (b))
 
+// External memory a large response must leave free, for decoding images and
+// for TLS.
+#define HTTP_MEMORY_RESERVE (128 * 1024)
+
+// Whether a response of this size can be held without leaving the rest of
+// the firmware short.
+static bool response_fits(size_t len) {
+  if (len <= HTTP_BUFFER_SIZE_DEFAULT) return true;
+  return heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >= len + HTTP_MEMORY_RESERVE;
+}
+
+// Memory for a response. Images are played from this buffer, so it goes in
+// the external memory. Only a small one may use the internal memory instead:
+// that is all TLS and WiFi have.
+static void* response_alloc(size_t len) {
+  if (!response_fits(len)) return NULL;
+  void* p = heap_caps_malloc(len, MALLOC_CAP_SPIRAM);
+  return p != NULL || len > HTTP_BUFFER_SIZE_DEFAULT ? p : malloc(len);
+}
+
+// Makes room for a response of a known length before any of it arrives.
+// Growing the buffer as it fills needs the old and the new one at once, and
+// ends up larger than the response.
+static void response_expect(struct remote_state* state, size_t len) {
+  if (state->failed || state->len > 0 || len <= state->size || len > state->max) {
+    return;  // fits already, or is refused when it arrives
+  }
+  free(state->buf);
+  state->buf = response_alloc(len);
+  if (state->buf == NULL) {
+    ESP_LOGE(TAG, "no room for a response of %u bytes: %u free, %u in one piece",
+             (unsigned)len, (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+    state->failed = true;
+    return;
+  }
+  state->size = len;
+}
+
 static esp_err_t _httpCallback(esp_http_client_event_t* event) {
   esp_err_t err = ESP_OK;
 
@@ -125,6 +165,10 @@ static esp_err_t _httpCallback(esp_http_client_event_t* event) {
         } else {
           ESP_LOGW(TAG, "ignoring invalid X-Brightness: %s", event->header_value);
         }
+      }
+      if (event->user_data != NULL &&
+          strcasecmp(event->header_key, "Content-Length") == 0) {
+        response_expect(event->user_data, strtoul(event->header_value, NULL, 10));
       }
       break;
 
@@ -160,7 +204,10 @@ static esp_err_t _httpCallback(esp_http_client_event_t* event) {
         }
 
         // And reallocate
-        void* new = realloc(state->buf, state->size);
+        void* new = !response_fits(state->size) ? NULL
+                    : state->size > HTTP_BUFFER_SIZE_DEFAULT
+                        ? heap_caps_realloc(state->buf, state->size, MALLOC_CAP_SPIRAM)
+                        : realloc(state->buf, state->size);
         if (new == NULL) {
           ESP_LOGE(TAG, "Resizing response buffer failed (%d bytes)", state->size);
           ESP_LOGI(TAG, "Available heap : %d bytes", esp_get_free_heap_size());
@@ -221,7 +268,7 @@ int remote_request(const struct remote_request* req,
 
   // State for processing the response
   struct remote_state state = {
-      .buf = malloc(MIN(HTTP_BUFFER_SIZE_DEFAULT, max)),
+      .buf = response_alloc(MIN(HTTP_BUFFER_SIZE_DEFAULT, max)),
       .len = 0,
       .size = MIN(HTTP_BUFFER_SIZE_DEFAULT, max),
       .max = max,
@@ -329,7 +376,7 @@ int remote_session_request(struct remote_session* s,
 
   size_t max = req->max_len ? req->max_len : HTTP_BUFFER_SIZE_MAX;
   s->state = (struct remote_state){
-      .buf = malloc(MIN(HTTP_BUFFER_SIZE_DEFAULT, max)),
+      .buf = response_alloc(MIN(HTTP_BUFFER_SIZE_DEFAULT, max)),
       .len = 0,
       .size = MIN(HTTP_BUFFER_SIZE_DEFAULT, max),
       .max = max,
