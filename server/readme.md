@@ -61,7 +61,7 @@ A paired matrix can be updated over the air. The server keeps one firmware image
 
 - A matrix running an older numbered release shows a prompt on its panel: a yellow corner with an up arrow. **Remind me tomorrow** hides it for 24 hours.
 - Nothing installs by itself unless you turn that on (below). **Install update** makes the matrix download the image over its paired connection, check it against the SHA-256 the server gave, and restart into it. It takes about a minute.
-- After the restart the new firmware must reach the server within five minutes, or the matrix goes back to the version it had.
+- After the restart the new firmware must reach the server within five minutes and run for 15 without crashing, or the matrix goes back to the version it had. Unplugging it in that time also takes it back.
 - A matrix on a development build (its version is a commit, not a number) is never prompted, but Install update is still there.
 - Releases are signed, and the signature goes to the matrix with the image. A matrix running release firmware installs nothing without a good signature, so even its own server can't give it other code. A matrix running firmware you built yourself also takes unsigned images from the server it is paired with, so only upload firmware you built or trust.
 - **Automatic updates** are off to begin with. Turn on **Install new releases automatically** under Settings → Devices → Firmware options and choose a time (in the server's time zone, `TZ`); 03:00 unless you change it. During the hour from that time, the server asks each online matrix on an older numbered release to install the stored firmware, as if you had pressed Install update. Only a signed image installs this way. A matrix that downloads a version and comes back still on its old one isn't sent that version automatically again; install it by hand, or wait for the next release. A matrix that was offline is asked on a later day.
@@ -189,7 +189,7 @@ Paired devices send `Authorization: Bearer <device token>`. Device tokens only w
 | `DEVICE_ALLOW_HTTP` | unset; `1` lets devices use plain HTTP, for a TLS-terminating proxy |
 | `STAR_MODULES_DIR` | `star_modules` |
 | `PIXLET_BIN` | `pixlet` |
-| `RENDER_TIMEOUT` | `2m`; the longest an app may take to render, when it is added and when it plays. Slow apps don't hold up a matrix: it keeps its picture until they're ready |
+| `RENDER_TIMEOUT` | `2m`; the longest an app may take to render, when it is added and when it plays. Slow apps don't hold up a matrix: it keeps its picture until they're ready. An app that takes 5 s or more and doesn't use the time or the internet has a finished clip kept in the data folder, so it plays at once while the next one is drawn. A picture over 512 KB is refused, as a matrix can't take it |
 | `ADMIN_PASSWORD` | unset (admin endpoints disabled) |
 | `DATA_DIR` | `data` (`/data` in the image); `off` disables saving config and adding apps |
 | `TZ` | the container's zone (UTC); routines and quiet hours use it, e.g. `Europe/London` |
