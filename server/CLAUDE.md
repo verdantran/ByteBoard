@@ -79,6 +79,8 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - Pause (`s.paused`) keeps the current app but `RenderNext` renders it again on every request; don't hand back the
   cached picture, or a paused clock stops. A pause made by a button ends when no device has a pause button
   (`pausedByButton`); one made in the dashboard stays.
+- `late.go`: a matrix gives up on a request after 10 s, so `RenderNext` answers with the current frame before then
+  and lets a slow render finish by itself; the next request gets it. Never tie a rotation render to the request.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
 - App ids are `local/…`, `github/<owner>/<repo>/…` or `upload/…`.
 - `web/src`: `App.svelte` is the shell (particle field, header, toasts) and picks the page from the address;

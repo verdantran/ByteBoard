@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -45,7 +46,13 @@ func (p PixletRenderer) Render(ctx context.Context, m Module) ([]byte, error) {
 		defer cancel()
 	}
 
-	args := append([]string{"render", m.StarFilePath, "--output", outPath}, m.args...)
+	args := []string{"render", m.StarFilePath, "--output", outPath}
+	if p.Timeout > 0 {
+		// pixlet has a limit of its own, 30 s unless told otherwise. Ours is
+		// the one that counts, so its is set a little longer.
+		args = append(args, "--timeout", (p.Timeout + 5*time.Second).String())
+	}
+	args = append(args, m.args...)
 	cmd := exec.CommandContext(ctx, p.Bin, args...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -53,6 +60,9 @@ func (p PixletRenderer) Render(ctx context.Context, m Module) ([]byte, error) {
 
 	start := time.Now()
 	if err := cmd.Run(); err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("it took longer than %s, so it was stopped. The server may be too slow or too busy for this app; RENDER_TIMEOUT sets the limit (%w)", p.Timeout, ctx.Err())
+		}
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("pixlet render: %w", ctx.Err())
 		}

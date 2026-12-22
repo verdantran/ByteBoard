@@ -189,7 +189,7 @@ Paired devices send `Authorization: Bearer <device token>`. Device tokens only w
 | `DEVICE_ALLOW_HTTP` | unset; `1` lets devices use plain HTTP, for a TLS-terminating proxy |
 | `STAR_MODULES_DIR` | `star_modules` |
 | `PIXLET_BIN` | `pixlet` |
-| `RENDER_TIMEOUT` | `30s` |
+| `RENDER_TIMEOUT` | `2m`; the longest an app may take to render, when it is added and when it plays. Slow apps don't hold up a matrix: it keeps its picture until they're ready |
 | `ADMIN_PASSWORD` | unset (admin endpoints disabled) |
 | `DATA_DIR` | `data` (`/data` in the image); `off` disables saving config and adding apps |
 | `TZ` | the container's zone (UTC); routines and quiet hours use it, e.g. `Europe/London` |

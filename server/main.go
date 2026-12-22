@@ -32,7 +32,7 @@ const (
 func main() {
 	port := env("PORT", "3000")
 	dir := env("STAR_MODULES_DIR", "star_modules")
-	timeout, err := time.ParseDuration(env("RENDER_TIMEOUT", "30s"))
+	timeout, err := time.ParseDuration(env("RENDER_TIMEOUT", "2m"))
 	if err != nil {
 		slog.Error("invalid RENDER_TIMEOUT", "err", err)
 		os.Exit(1)

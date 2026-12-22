@@ -40,7 +40,8 @@ type Server struct {
 	github        *GitHub // nil: installing from GitHub is unavailable
 	renderTimeout time.Duration
 
-	renderMu sync.Mutex // one rotation render at a time keeps the rotation in order
+	renderMu sync.Mutex    // one rotation render at a time keeps the rotation in order
+	patience time.Duration // how long RenderNext waits for a slow app; see late.go
 
 	mu         sync.Mutex
 	modules    []Module
@@ -89,6 +90,8 @@ type Server struct {
 	reactionGen   int64
 	deviceAdvance map[string]int64  // device ID -> added to the "advance" it is sent
 	lastServed    map[string]*Frame // device ID -> the rotation's frame it last fetched
+
+	late []*lateRender // renders nobody waited for (late.go), oldest first
 
 	// Firmware updates (firmware.go).
 	firmware      *Firmware             // the stored image's details, or nil
@@ -148,6 +151,7 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		auth:       NewAuth(""),
 		settings:   defaultSettings(),
 		now:        time.Now,
+		patience:   renderPatience,
 
 		deviceStatus:  map[string]deviceStatus{},
 		stateChanged:  make(chan struct{}),
@@ -237,13 +241,13 @@ func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, e
 	return img, time.Since(start), err
 }
 
-// RenderNext renders the next module in the rotation. A module that fails is
+// renderTurn renders the next module in the rotation. A module that fails is
 // moved to the failed list and the next one is tried, until one succeeds or
 // none are left.
 //
 // While playback is paused it stays on the current app instead of moving
 // on, but renders it afresh, so a clock paused on keeps the time.
-func (s *Server) RenderNext(ctx context.Context) (Module, []byte, error) {
+func (s *Server) renderTurn(ctx context.Context) (Module, []byte, error) {
 	s.mu.Lock()
 	cur, paused := s.current, s.paused
 	s.mu.Unlock()

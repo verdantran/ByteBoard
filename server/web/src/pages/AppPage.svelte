@@ -3,8 +3,9 @@
   import { onMount } from 'svelte';
   import { api, icons, retryText } from '../lib/api.js';
   import { scenes } from '../lib/led.js';
-  import { guard, navigate, route } from '../lib/router.svelte.js';
+  import { guard, leave, route } from '../lib/router.svelte.js';
   import { setNav, loginURL } from '../lib/session.svelte.js';
+  import { forget } from '../lib/library.js';
   import { toast } from '../lib/toast.svelte.js';
   import { ask } from '../lib/ask.svelte.js';
   import { chosenBoard, boardQuery } from '../lib/boards.svelte.js';
@@ -189,7 +190,8 @@
     try {
       await api('/api/apps?id=' + encodeURIComponent(id), { method: 'DELETE' });
       toast(`Removed ${app.name}`);
-      setTimeout(() => navigate('/', { force: true }), 600);
+      forget(id);
+      setTimeout(() => leave('/library'), 600);
     } catch (e) {
       removing = false;
       toast(e.message, { bad: true });
