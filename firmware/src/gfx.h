@@ -4,6 +4,7 @@
 // Modified by ByteBoard contributors, 2026: overlays drawn over the image (button feedback, WiFi code, timer)
 // Modified by ByteBoard contributors, 2026: turn the picture over with an animation; overlays that arrive through the transition
 // Modified by ByteBoard contributors, 2026: a prompt in the corner when a firmware update is waiting
+// Modified by ByteBoard contributors, 2026: gfx_give replaces gfx_update; the image is handed over
 
 #pragma once
 
@@ -23,13 +24,11 @@
 int gfx_initialize(void);
 
 // Queues an image to show. It replaces the current one once that has played
-// through at least once, with a transition. Identical images are ignored.
-int gfx_update(const void* webp, size_t len);
-
-// Like gfx_update, but the image replaces the current one straight away.
-int gfx_update_now(const void* webp, size_t len);
-
-int gfx_update_ex(const void* webp, size_t len, bool immediate);
+// through at least once, or straight away if immediate, with a transition.
+// Identical images are ignored. webp must come from malloc or heap_caps_malloc
+// and belongs to the graphics task from here on, whatever this returns: the
+// caller must neither use it again nor free it.
+int gfx_give(void* webp, size_t len, bool immediate);
 
 // max_hold_ms: an image still on its first loop after this long gives way
 // to a newer one anyway. transition: an effects_transition,

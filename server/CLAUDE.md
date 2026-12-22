@@ -77,10 +77,14 @@ The project depends on Apache-2.0 code from Tidbyt: pixlet (bundled in the image
 - `playlists.go`: playlists, which one is chosen, and shuffle (per playlist, and `shuffleAll` for all apps). A shuffled
   order is dealt a round at a time in `nextShuffledLocked` (`server.go`), so "up next" is what will play.
 - Pause (`s.paused`) keeps the current app but `RenderNext` renders it again on every request; don't hand back the
-  cached picture, or a paused clock stops. A pause made by a button ends when no device has a pause button
+  cached picture, or a paused clock stops (a clip from `clips.go` is fine: those apps don't tell the time). A pause made by a button ends when no device has a pause button
   (`pausedByButton`); one made in the dashboard stays.
 - `late.go`: a matrix gives up on a request after 10 s, so `RenderNext` answers with the current frame before then
   and lets a slow render finish by itself; the next request gets it. Never tie a rotation render to the request.
+- `clips.go`: an app that takes 5 s or more to draw has a finished clip kept (`DATA_DIR/clips`), shown at once while
+  the next is drawn. Only for apps whose code loads nothing tied to the moment (`timelessModules` is a list of what is
+  allowed, so a new pixlet module doesn't qualify by itself). Renders bound for a matrix go through `renderToShow`.
+  `maxFrameBytes` is the firmware's `HTTP_BUFFER_SIZE_MAX`; change them together.
 - `auth.go`: admin password, session cookie and bearer token. Every state-changing endpoint goes through `auth.Require`.
 - App ids are `local/…`, `github/<owner>/<repo>/…` or `upload/…`.
 - `web/src`: `App.svelte` is the shell (particle field, header, toasts) and picks the page from the address;

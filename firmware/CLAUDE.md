@@ -35,3 +35,10 @@ This folder is a **fork** of [tidbyt/hdk](https://github.com/tidbyt/hdk), kept i
 ### Naming and branding
 - Do not use the Tidbyt name, logo or branding in a way that implies this fork is official or endorsed (Apache 2.0 §6). Saying it is "a fork of" or "based on" tidbyt/hdk is fine.
 - Keep the README clear that this is a fork of tidbyt/hdk.
+
+## Pictures in memory
+- A picture is large next to the board's 2 MB, so there is one copy of each (`src/image.h`). Whatever uses one holds
+  it with `image_hold` and lets go with `image_release`; never `free` one or keep a bare pointer to its data. A
+  decoder reads its picture until it is deleted, so delete the decoder first.
+- `src/image.c`, `gfx.c`, `effects.c` and `remote.c` are run by `test/host/run.sh` under AddressSanitizer. Run it
+  after changing any of them; a new ESP-IDF call there needs a stand-in in `test/host/host.h`.

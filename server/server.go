@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -93,6 +94,14 @@ type Server struct {
 
 	late []*lateRender // renders nobody waited for (late.go), oldest first
 
+	// Ready-made clips of slow apps (clips.go). clipMu may be taken while
+	// holding mu, never the other way round.
+	clipMu     sync.Mutex
+	clips      map[string]*keptClip // by clipKey
+	clipKeys   map[string]bool      // the installed apps that may have one
+	clipSem    chan struct{}        // one is drawn at a time
+	slowRender time.Duration
+
 	// Firmware updates (firmware.go).
 	firmware      *Firmware             // the stored image's details, or nil
 	firmwareImage []byte                // the image itself
@@ -152,6 +161,9 @@ func NewServer(dir string, r Renderer, opts ...Option) (*Server, error) {
 		settings:   defaultSettings(),
 		now:        time.Now,
 		patience:   renderPatience,
+		clips:      map[string]*keptClip{},
+		clipSem:    make(chan struct{}, 1),
+		slowRender: slowRender,
 
 		deviceStatus:  map[string]deviceStatus{},
 		stateChanged:  make(chan struct{}),
@@ -231,14 +243,23 @@ func (s *Server) Rescan() error {
 	s.generation++
 	s.previews = map[string]cachedImage{}
 	s.schemas = map[string]json.RawMessage{}
+	s.syncClips(modules)
 	slog.Info("star_modules scanned", "dir", s.dir, "modules", len(modules))
 	return nil
 }
 
 func (s *Server) render(ctx context.Context, m Module) ([]byte, time.Duration, error) {
-	start := time.Now()
+	key, start := clipKey(m), time.Now()
 	img, err := s.renderer.Render(ctx, m)
-	return img, time.Since(start), err
+	took := time.Since(start)
+	if err == nil && len(img) > maxFrameBytes {
+		err = fmt.Errorf("its picture is %d KB, and a matrix can take %d KB at most. A shorter animation or fewer frames would make it smaller", (len(img)+1023)/1024, maxFrameBytes/1024)
+	}
+	if err != nil {
+		return nil, took, err
+	}
+	s.keepClip(key, img, took)
+	return img, took, nil
 }
 
 // renderTurn renders the next module in the rotation. A module that fails is
@@ -262,7 +283,7 @@ func (s *Server) renderTurn(ctx context.Context) (Module, []byte, error) {
 	if !ok || !inRotation {
 		return cur.Module, cur.Image, nil
 	}
-	img, took, err := s.render(ctx, m)
+	img, took, err := s.renderToShow(ctx, m)
 	if ctx.Err() != nil {
 		return Module{}, nil, ctx.Err()
 	}
@@ -294,7 +315,7 @@ func (s *Server) renderNextNow(ctx context.Context) (Module, []byte, error) {
 		m, gen := s.modules[idx], s.generation
 		s.mu.Unlock()
 
-		img, took, err := s.render(ctx, m)
+		img, took, err := s.renderToShow(ctx, m)
 
 		// The caller went away: not the module's fault, so don't mark it failed.
 		if ctx.Err() != nil {
@@ -538,7 +559,7 @@ func (s *Server) Show(ctx context.Context, id, device string) (Module, error) {
 	if !ok {
 		return Module{}, errNotFound
 	}
-	img, took, err := s.render(ctx, m)
+	img, took, err := s.renderToShow(ctx, m)
 	if ctx.Err() != nil {
 		return Module{}, ctx.Err()
 	}
@@ -595,6 +616,9 @@ func (s *Server) Preview(ctx context.Context, m Module, useCache bool) ([]byte, 
 		s.mu.Unlock()
 		if ok && time.Since(c.at) < previewTTL {
 			return c.img, nil
+		}
+		if f := s.readyClip(m); f != nil {
+			return f.Image, nil // any clip shows what the app looks like
 		}
 	}
 	select {

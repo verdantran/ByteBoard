@@ -13,17 +13,20 @@
 // SHA-256 the server gave and the release's signature, and the board
 // restarts into it.
 //
-// A new version is on trial after that restart: it must hear from the server
-// within OTA_TRIAL_MS, or the board goes back to the version before.
+// A new version is on trial after that restart. It must hear from the server
+// within OTA_TRIAL_MS, and then keep running until OTA_PROVE_MS after it
+// started. If it doesn't, or restarts for any reason before then (a crash, or
+// the power going), the board goes back to the version before.
 
 #define OTA_TRIAL_MS (5 * 60 * 1000)
+#define OTA_PROVE_MS (15 * 60 * 1000)  // time for most apps to have played
 
 // Call once at start-up. If this is the first start of an updated firmware,
 // starts its trial.
 void ota_boot_check(void);
 
-// The paired server accepted a request from this firmware: a version on
-// trial is kept.
+// The paired server accepted a request from this firmware. Call it each time:
+// a version on trial is kept once it has also run for long enough.
 void ota_confirm(void);
 
 // True while an update is downloading or about to restart the board.

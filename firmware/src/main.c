@@ -7,6 +7,7 @@
 // Modified by ByteBoard contributors, 2026: buttons; an unpaired device fetches the next image when UP is pressed
 // Modified by ByteBoard contributors, 2026: picture orientation from the accelerometer
 // Modified by ByteBoard contributors, 2026: firmware updates over the air; the version is findable in the image
+// Modified by ByteBoard contributors, 2026: the downloaded image is handed to the graphics task
 
 #include <esp_heap_caps.h>
 #include <esp_log.h>
@@ -154,8 +155,7 @@ void app_main(void) {
                        ? EFFECTS_LOCK_SECURE
                        : EFFECTS_LOCK_INSECURE);
       ESP_LOGI(TAG, "Available heap : %d bytes | psram : %d bytes ", esp_get_free_heap_size(), heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
-      gfx_update_ex(webp, len, skipped);
-      free(webp);
+      gfx_give(webp, len, skipped);
     }
 
     skipped = ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(10000)) > 0;
