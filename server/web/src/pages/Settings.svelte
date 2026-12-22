@@ -473,7 +473,7 @@
             {/if}
           </span>
         </span>
-        <span style="display: flex; gap: .5rem; flex: none; flex-wrap: wrap; justify-content: flex-end">
+        <span style="display: flex; gap: .5rem; min-width: 0; flex-wrap: wrap">
           {#if d.update?.newer && !installing[d.id]}
             <button class="btn small primary" type="button" disabled={!d.online} onclick={() => updateDevice(d, 'install')}>Install update</button>
             {#if d.update.snoozedUntil}
