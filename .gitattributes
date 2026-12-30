@@ -1,0 +1,2 @@
+# Third-party libraries, left out of GitHub's language statistics
+firmware/lib/** linguist-vendored
