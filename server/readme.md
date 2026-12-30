@@ -245,7 +245,7 @@ The server and dashboard are part of [ByteBoard](../README.md) and licensed unde
 
 | Software | Used for | Licence |
 |---|---|---|
-| [pixlet](https://github.com/tronbyt/pixlet) v0.55.1 (Tronbyt's fork of [Tidbyt's pixlet](https://github.com/tidbyt/pixlet)) | Renders `.star` apps; the binary is bundled in the Docker image | [Apache License 2.0](https://github.com/tronbyt/pixlet/blob/v0.55.1/LICENSE.txt) |
+| [pixlet](https://github.com/tronbyt/pixlet) v0.56.0 (Tronbyt's fork of [Tidbyt's pixlet](https://github.com/tidbyt/pixlet)) | Renders `.star` apps; the binary is bundled in the Docker image | [Apache License 2.0](https://github.com/tronbyt/pixlet/blob/v0.56.0/LICENSE.txt) |
 | [golang/freetype](https://github.com/golang/freetype), compiled into pixlet | Font rendering | [FreeType License](https://github.com/golang/freetype/blob/master/LICENSE) (chosen from its FTL/GPLv2 dual licence) |
 | [libwebp](https://chromium.googlesource.com/webm/libwebp) 1.3.2, statically linked into pixlet | WebP encoding | [BSD 3-Clause](third_party/licenses/libwebp/COPYING), plus Google's [patent grant](third_party/licenses/libwebp/PATENTS) |
 | [go-libwebp](https://github.com/tronbyt/go-libwebp), compiled into pixlet | Go bindings for libwebp | [BSD 2-Clause](third_party/licenses/go-libwebp/LICENSE) |
