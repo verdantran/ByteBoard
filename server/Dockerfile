@@ -19,16 +19,16 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags=
 # published digests); when bumping the version, update all three and check them against the release page.
 # The release tarball holds only the binary, so the licence is fetched from the same tag.
 RUN case "${TARGETARCH}" in \
-        amd64) PIXLET_SHA256=cdba5b686d1c95e1b7b04d0a87fc6c6c587a812491ba951ed81d7fd618401df8 ;; \
-        arm64) PIXLET_SHA256=750fc2828e992c47ffb897f9d21d213a93e6ae1487f8dacd3b68025f15665ded ;; \
+        amd64) PIXLET_SHA256=2b48dea51736a38ac101f15163336fb9bbc46e932a644f88081fecb07f46817f ;; \
+        arm64) PIXLET_SHA256=b8f5d8ba49720c79e84616a29366abd8164ef14c4256ff8ea8c8fc9f16adf2e9 ;; \
         *) echo "Unsupported arch: ${TARGETARCH}" && exit 1 ;; \
     esac && \
     curl -fsSL -o /tmp/pixlet.tar.gz \
-      "https://github.com/tronbyt/pixlet/releases/download/v0.55.1/pixlet_v0.55.1_linux-${TARGETARCH}.tar.gz" && \
+      "https://github.com/tronbyt/pixlet/releases/download/v0.56.0/pixlet_v0.56.0_linux-${TARGETARCH}.tar.gz" && \
     echo "${PIXLET_SHA256}  /tmp/pixlet.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/pixlet.tar.gz -C /out pixlet && \
     rm /tmp/pixlet.tar.gz && \
-    curl -fsSL -o /out/LICENSE.txt "https://raw.githubusercontent.com/tronbyt/pixlet/v0.55.1/LICENSE.txt" && \
+    curl -fsSL -o /out/LICENSE.txt "https://raw.githubusercontent.com/tronbyt/pixlet/v0.56.0/LICENSE.txt" && \
     echo "43070e2d4e532684de521b885f385d0841030efa2b1a20bafb76133a5e1379c1  /out/LICENSE.txt" | sha256sum -c -
 
 # The data volume holds saved config and added apps; it must belong to the runtime user.
